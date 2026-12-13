@@ -10,6 +10,7 @@ export default function Songs({
   openModal,
   deleteRecord,
   number,
+  isAdmin = false,
 }) {
   const [sortBy, setSortBy] = useState("newest");
 
@@ -139,7 +140,7 @@ export default function Songs({
               <th>Total views</th>
               <th>Total likes</th>
               <th>Created</th>
-              <th>Actions</th>
+              {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
 
@@ -178,12 +179,14 @@ export default function Songs({
                     : "—"}
                 </td>
 
-                <td>
-                  <Actions
-                    edit={() => openModal("songs", item)}
-                    remove={() => deleteRecord("songs", item.id)}
-                  />
-                </td>
+                {isAdmin && (
+                  <td>
+                    <Actions
+                      edit={() => openModal("songs", item)}
+                      remove={() => deleteRecord("songs", item.id)}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

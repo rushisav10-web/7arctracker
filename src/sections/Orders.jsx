@@ -1,7 +1,13 @@
 
 import { useMemo, useState } from "react";
 import { Actions, Empty, Status } from "../components/Shared";
-import { X, FileText, Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import {
+  X,
+  FileText,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react";
 
 export default function Orders({
   orders,
@@ -12,6 +18,7 @@ export default function Orders({
   openModal,
   deleteRecord,
   money,
+  isAdmin = false,
 }) {
   const [selectedBrief, setSelectedBrief] = useState(null);
 
@@ -521,7 +528,7 @@ export default function Orders({
               <th>Engagement</th>
               <th>Brief</th>
               <th>Status</th>
-              <th>Actions</th>
+              {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
 
@@ -654,7 +661,9 @@ export default function Orders({
                 </td>
 
                 <td>
-                  <strong>{item.totalViews.toLocaleString("en-US")}</strong>
+                  <strong>
+                    {item.totalViews.toLocaleString("en-US")}
+                  </strong>
                 </td>
 
                 <td>
@@ -703,12 +712,14 @@ export default function Orders({
                   <Status value={item.status} />
                 </td>
 
-                <td>
-                  <Actions
-                    edit={() => openModal("orders", item)}
-                    remove={() => deleteRecord("orders", item.id)}
-                  />
-                </td>
+                {isAdmin && (
+                  <td>
+                    <Actions
+                      edit={() => openModal("orders", item)}
+                      remove={() => deleteRecord("orders", item.id)}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

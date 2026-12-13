@@ -124,6 +124,78 @@ export default function App() {
   const backupInputRef = useRef(null);
 
   const isAdmin = profile?.role === "admin";
+  const isManager = profile?.role === "manager";
+  const canAccessDashboard = isAdmin || isManager;
+
+  const visibleSections = isAdmin
+    ? sections
+    : sections.filter((item) => item.id !== "activity");
+
+  // --------------------------------
+  // LOAD DATABASE DATA
+  // --------------------------------
+
+  const loadData = useCallback(async (role) => {
+    setRefreshing(true);
+
+    try {
+      const queries = [
+        supabase
+          .from("songs")
+          .select("*")
+          .order("created_at", { ascending: false }),
+
+        supabase
+          .from("pages")
+          .select("*")
+          .order("created_at", { ascending: false }),
+
+        supabase
+          .from("orders")
+          .select("*")
+          .order("created_at", { ascending: false }),
+
+        supabase
+          .from("submissions")
+          .select("*")
+          .order("created_at", { ascending: false }),
+      ];
+
+      if (role === "admin") {
+        queries.push(
+          supabase
+            .from("activity_logs")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(500)
+        );
+      }
+
+      const results = await Promise.all(queries);
+      const failed = results.find((result) => result.error);
+
+      if (failed) {
+        throw failed.error;
+      }
+
+      setSongs(results[0].data || []);
+      setPages(results[1].data || []);
+      setOrders(results[2].data || []);
+      setSubmissions(results[3].data || []);
+
+      if (role === "admin") {
+        setActivityLogs(results[4]?.data || []);
+      } else {
+        setActivityLogs([]);
+      }
+    } catch (error) {
+      console.error("Database loading error:", error);
+      alert(error.message || "Could not load tracker data.");
+    } finally {
+      setRefreshing(false);
+      setLoading(false);
+    }
+  }, []);
 
   // --------------------------------
   // AUTHENTICATION
@@ -162,6 +234,8 @@ export default function App() {
         setOrders([]);
         setSubmissions([]);
         setActivityLogs([]);
+        setActive("overview");
+        setModal(null);
         setLoading(false);
       }
     });
@@ -173,7 +247,7 @@ export default function App() {
   }, []);
 
   // --------------------------------
-  // LOAD ADMIN PROFILE
+  // LOAD USER PROFILE
   // --------------------------------
 
   useEffect(() => {
@@ -182,10 +256,12 @@ export default function App() {
     async function loadProfile() {
       if (!user) {
         setProfile(null);
+        setLoading(false);
         return;
       }
 
       setLoading(true);
+      setAuthError("");
 
       const { data, error } = await supabase
         .from("profiles")
@@ -204,8 +280,8 @@ export default function App() {
 
       setProfile(data);
 
-      if (data?.role === "admin") {
-        await loadData();
+      if (data?.role === "admin" || data?.role === "manager") {
+        await loadData(data.role);
       } else {
         setLoading(false);
       }
@@ -216,77 +292,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, [user]);
-
-  // --------------------------------
-  // LOAD DATABASE DATA
-  // --------------------------------
-
-  const loadData = useCallback(async () => {
-    setRefreshing(true);
-
-    try {
-      const [
-        songsResult,
-        pagesResult,
-        ordersResult,
-        submissionsResult,
-        activityResult,
-      ] = await Promise.all([
-        supabase
-          .from("songs")
-          .select("*")
-          .order("created_at", { ascending: false }),
-
-        supabase
-          .from("pages")
-          .select("*")
-          .order("created_at", { ascending: false }),
-
-        supabase
-          .from("orders")
-          .select("*")
-          .order("created_at", { ascending: false }),
-
-        supabase
-          .from("submissions")
-          .select("*")
-          .order("created_at", { ascending: false }),
-
-        supabase
-          .from("activity_logs")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(500),
-      ]);
-
-      const results = [
-        songsResult,
-        pagesResult,
-        ordersResult,
-        submissionsResult,
-        activityResult,
-      ];
-
-      const failed = results.find((result) => result.error);
-
-      if (failed) {
-        throw failed.error;
-      }
-
-      setSongs(songsResult.data || []);
-      setPages(pagesResult.data || []);
-      setOrders(ordersResult.data || []);
-      setSubmissions(submissionsResult.data || []);
-      setActivityLogs(activityResult.data || []);
-    } catch (error) {
-      console.error("Database loading error:", error);
-      alert(error.message || "Could not load tracker data.");
-    } finally {
-      setRefreshing(false);
-      setLoading(false);
-    }
-  }, []);
+  }, [user, loadData]);
 
   // --------------------------------
   // ACTIVITY LOGGER
@@ -294,6 +300,14 @@ export default function App() {
 
   async function logActivity(action, entityType, entityName, details = "") {
     if (!user) return;
+
+    // Managers can only log payment updates.
+    if (
+      !isAdmin &&
+      !(isManager && action === "Payment Updated" && entityType === "Payment")
+    ) {
+      return;
+    }
 
     try {
       const { error } = await supabase
@@ -341,6 +355,8 @@ export default function App() {
   // --------------------------------
 
   function exportBackup() {
+    if (!isAdmin) return;
+
     const backup = {
       app: "7arcmedia Tracker",
       version: 1,
@@ -361,7 +377,6 @@ export default function App() {
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-
     const date = new Date().toISOString().slice(0, 10);
 
     link.href = url;
@@ -379,6 +394,8 @@ export default function App() {
   // --------------------------------
 
   async function restoreBackup(event) {
+    if (!isAdmin) return;
+
     const file = event.target.files?.[0];
 
     if (!file) return;
@@ -388,7 +405,6 @@ export default function App() {
 
       const fileText = await file.text();
       const backup = JSON.parse(fileText);
-
       const data = backup?.data;
 
       if (
@@ -463,18 +479,14 @@ export default function App() {
         }
       }
 
-      await loadData();
+      await loadData("admin");
 
       alert(
         `Backup restored successfully!\n\n${totalRecords} records processed.`
       );
     } catch (error) {
       console.error("Backup restore error:", error);
-
-      alert(
-        error.message ||
-        "Could not restore this backup."
-      );
+      alert(error.message || "Could not restore this backup.");
     } finally {
       setRestoring(false);
 
@@ -510,6 +522,7 @@ export default function App() {
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
+    setActive("overview");
   }
 
   // --------------------------------
@@ -530,6 +543,8 @@ export default function App() {
   // --------------------------------
 
   function openModal(type, item = null) {
+    if (!isAdmin) return;
+
     const defaults = {
       songs: {
         name: "",
@@ -566,6 +581,8 @@ export default function App() {
       },
     };
 
+    if (!defaults[type]) return;
+
     setForm(item ? { ...item } : { ...defaults[type] });
     setModal({ type, item });
   }
@@ -589,7 +606,7 @@ export default function App() {
   async function saveRecord(e) {
     e.preventDefault();
 
-    if (!modal || !user) return;
+    if (!isAdmin || !modal || !user) return;
 
     setSaving(true);
 
@@ -597,7 +614,6 @@ export default function App() {
       const type = modal.type;
       const table = type;
       const wasEditing = Boolean(modal.item?.id);
-
       const payload = { ...form };
 
       delete payload.id;
@@ -662,7 +678,7 @@ export default function App() {
       );
 
       closeModal();
-      await loadData();
+      await loadData("admin");
     } catch (error) {
       console.error("Save error:", error);
       alert(error.message || "Could not save record.");
@@ -676,6 +692,11 @@ export default function App() {
   // --------------------------------
 
   async function deleteRecord(table, id) {
+    if (!isAdmin) {
+      alert("You do not have permission to delete records.");
+      return;
+    }
+
     const allowedTables = [
       "songs",
       "pages",
@@ -692,7 +713,6 @@ export default function App() {
       let linkedCount = 0;
       let linkedType = "";
 
-      // Check campaigns linked to a song or editor
       if (table === "songs" || table === "pages") {
         const column = table === "songs" ? "song_id" : "page_id";
 
@@ -707,7 +727,6 @@ export default function App() {
         linkedType = "campaign";
       }
 
-      // Check submissions linked to a campaign
       if (table === "orders") {
         const { count, error } = await supabase
           .from("submissions")
@@ -754,7 +773,7 @@ export default function App() {
         `${entityType} deleted.`
       );
 
-      await loadData();
+      await loadData("admin");
 
       alert(`${entityType} deleted successfully.`);
     } catch (error) {
@@ -770,13 +789,35 @@ export default function App() {
   async function updatePayment(id, status) {
     const existing = submissions.find((item) => item.id === id);
 
-    const previousStatus = existing?.payment_status || "unknown";
+    if (!existing) {
+      alert("Payment record not found.");
+      return;
+    }
+
+    if (!isAdmin && !isManager) {
+      alert("You do not have permission to update payments.");
+      return;
+    }
+
+    if (isManager) {
+      if (existing.payment_status === "paid") {
+        alert("This payment is already marked as paid.");
+        return;
+      }
+
+      if (status !== "paid") {
+        alert("Managers can only mark payments as paid.");
+        return;
+      }
+    }
+
+    const previousStatus = existing.payment_status || "unknown";
 
     const payload = {
       payment_status: status,
       paid_at:
         status === "paid"
-          ? existing?.paid_at || new Date().toISOString()
+          ? existing.paid_at || new Date().toISOString()
           : null,
     };
 
@@ -793,11 +834,11 @@ export default function App() {
     await logActivity(
       "Payment Updated",
       "Payment",
-      existing?.video_url || "Video submission",
+      existing.video_url || "Video submission",
       `Payment status changed from ${previousStatus} to ${status}.`
     );
 
-    await loadData();
+    await loadData(profile?.role);
   }
 
   // --------------------------------
@@ -868,6 +909,11 @@ export default function App() {
   // --------------------------------
 
   function handleSetActive(section) {
+    if (section === "activity" && !isAdmin) {
+      setActive("overview");
+      return;
+    }
+
     setActive(section);
     setSearch("");
   }
@@ -1023,11 +1069,15 @@ export default function App() {
   // ACCESS CONTROL
   // --------------------------------
 
-  if (!isAdmin) {
+  if (!canAccessDashboard) {
     return (
       <div className="loading-screen">
         <h2>Access denied</h2>
-        <p>This account does not have administrator access.</p>
+        <p>This account does not have tracker access.</p>
+
+        {authError && (
+          <p style={{ color: "#ff7777" }}>{authError}</p>
+        )}
 
         <button className="primary-button" onClick={logout}>
           Sign out
@@ -1043,7 +1093,7 @@ export default function App() {
   return (
     <div className="app-layout">
       <Sidebar
-        sections={sections}
+        sections={visibleSections}
         active={active}
         setActive={handleSetActive}
         mobileMenu={mobileMenu}
@@ -1058,77 +1108,79 @@ export default function App() {
           title={titles[active]}
           setMobileMenu={setMobileMenu}
           refreshing={refreshing}
-          loadData={loadData}
-          addButton={addButtons[active]}
+          loadData={() => loadData(profile?.role)}
+          addButton={isAdmin ? addButtons[active] : null}
           openModal={openModal}
           active={active}
         />
 
         <div className="content-area">
 
-          {/* BACKUP AND RESTORE */}
+          {/* BACKUP AND RESTORE: ADMIN ONLY */}
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              flexWrap: "wrap",
-              marginBottom: 22,
-            }}
-          >
-            <button
-              type="button"
-              onClick={exportBackup}
+          {isAdmin && (
+            <div
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                padding: "10px 14px",
-                border: "1px solid #51436d",
-                borderRadius: 8,
-                background: "#201a30",
-                color: "#fff",
-                cursor: "pointer",
-                fontWeight: 600,
+                gap: 10,
+                flexWrap: "wrap",
+                marginBottom: 22,
               }}
             >
-              <Download size={16} />
-              Download Backup
-            </button>
+              <button
+                type="button"
+                onClick={exportBackup}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "10px 14px",
+                  border: "1px solid #51436d",
+                  borderRadius: 8,
+                  background: "#201a30",
+                  color: "#fff",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                }}
+              >
+                <Download size={16} />
+                Download Backup
+              </button>
 
-            <button
-              type="button"
-              onClick={() => backupInputRef.current?.click()}
-              disabled={restoring}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                padding: "10px 14px",
-                border: "1px solid #51436d",
-                borderRadius: 8,
-                background: "#201a30",
-                color: "#fff",
-                cursor: restoring ? "not-allowed" : "pointer",
-                opacity: restoring ? 0.6 : 1,
-                fontWeight: 600,
-              }}
-            >
-              <Upload size={16} />
-              {restoring ? "Restoring..." : "Restore Backup"}
-            </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                disabled={restoring}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "10px 14px",
+                  border: "1px solid #51436d",
+                  borderRadius: 8,
+                  background: "#201a30",
+                  color: "#fff",
+                  cursor: restoring ? "not-allowed" : "pointer",
+                  opacity: restoring ? 0.6 : 1,
+                  fontWeight: 600,
+                }}
+              >
+                <Upload size={16} />
+                {restoring ? "Restoring..." : "Restore Backup"}
+              </button>
 
-            <input
-              ref={backupInputRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={restoreBackup}
-              style={{ display: "none" }}
-            />
-          </div>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={restoreBackup}
+                style={{ display: "none" }}
+              />
+            </div>
+          )}
 
           {showSearch && (
             <div
@@ -1191,6 +1243,7 @@ export default function App() {
               openModal={openModal}
               deleteRecord={deleteRecord}
               money={money}
+              isAdmin={isAdmin}
             />
           )}
 
@@ -1203,6 +1256,7 @@ export default function App() {
               openModal={openModal}
               deleteRecord={deleteRecord}
               number={number}
+              isAdmin={isAdmin}
             />
           )}
 
@@ -1216,6 +1270,7 @@ export default function App() {
               deleteRecord={deleteRecord}
               money={money}
               number={number}
+              isAdmin={isAdmin}
             />
           )}
 
@@ -1229,6 +1284,7 @@ export default function App() {
               deleteRecord={deleteRecord}
               money={money}
               number={number}
+              isAdmin={isAdmin}
             />
           )}
 
@@ -1240,6 +1296,7 @@ export default function App() {
               getPage={getPage}
               updatePayment={updatePayment}
               money={money}
+              isAdmin={isAdmin}
             />
           )}
 
@@ -1256,7 +1313,7 @@ export default function App() {
             />
           )}
 
-          {active === "activity" && (
+          {active === "activity" && isAdmin && (
             <div>
               <div style={{ marginBottom: 18 }}>
                 <h2 style={{ margin: "0 0 6px" }}>
@@ -1423,17 +1480,19 @@ export default function App() {
         </div>
       </main>
 
-      <Modal
-        modal={modal}
-        closeModal={closeModal}
-        saveRecord={saveRecord}
-        form={form}
-        updateForm={updateForm}
-        songs={songs}
-        pages={pages}
-        orders={orders}
-        saving={saving}
-      />
+      {isAdmin && (
+        <Modal
+          modal={modal}
+          closeModal={closeModal}
+          saveRecord={saveRecord}
+          form={form}
+          updateForm={updateForm}
+          songs={songs}
+          pages={pages}
+          orders={orders}
+          saving={saving}
+        />
+      )}
     </div>
   );
 }

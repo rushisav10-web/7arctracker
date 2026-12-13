@@ -11,6 +11,7 @@ export default function Pages({
   deleteRecord,
   money,
   number,
+  isAdmin = false,
 }) {
   const [sortBy, setSortBy] = useState("newest");
 
@@ -149,7 +150,7 @@ export default function Pages({
               <th>Videos</th>
               <th>Paid</th>
               <th>Outstanding</th>
-              <th>Actions</th>
+              {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
 
@@ -199,12 +200,14 @@ export default function Pages({
                   </span>
                 </td>
 
-                <td>
-                  <Actions
-                    edit={() => openModal("pages", item)}
-                    remove={() => deleteRecord("pages", item.id)}
-                  />
-                </td>
+                {isAdmin && (
+                  <td>
+                    <Actions
+                      edit={() => openModal("pages", item)}
+                      remove={() => deleteRecord("pages", item.id)}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

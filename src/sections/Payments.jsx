@@ -9,6 +9,7 @@ export default function Payments({
   getPage,
   updatePayment,
   money,
+  isAdmin = false,
 }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [campaignFilter, setCampaignFilter] = useState("all");
@@ -374,9 +375,7 @@ export default function Payments({
 
                     <td>{item.paypal_email || "—"}</td>
 
-                    <td>
-                      {item.totalVideos}
-                    </td>
+                    <td>{item.totalVideos}</td>
 
                     <td>
                       <span style={{ color: "#65d6a0" }}>
@@ -515,16 +514,30 @@ export default function Payments({
                   <td>{paymentDate}</td>
 
                   <td>
-                    <select
-                      value={item.payment_status}
-                      onChange={(e) =>
-                        updatePayment(item.id, e.target.value)
-                      }
-                    >
-                      <option value="unpaid">Unpaid</option>
-                      <option value="pending">Pending</option>
-                      <option value="paid">Paid</option>
-                    </select>
+                    {isAdmin ? (
+                      <select
+                        value={item.payment_status}
+                        onChange={(e) =>
+                          updatePayment(item.id, e.target.value)
+                        }
+                      >
+                        <option value="unpaid">Unpaid</option>
+                        <option value="pending">Pending</option>
+                        <option value="paid">Paid</option>
+                      </select>
+                    ) : item.payment_status !== "paid" ? (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => updatePayment(item.id, "paid")}
+                      >
+                        Mark Paid
+                      </button>
+                    ) : (
+                      <span style={{ color: "#65d6a0" }}>
+                        Completed
+                      </span>
+                    )}
                   </td>
                 </tr>
               );

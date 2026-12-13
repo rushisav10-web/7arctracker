@@ -11,6 +11,7 @@ export default function Submissions({
   deleteRecord,
   money,
   number,
+  isAdmin = false,
 }) {
   const [campaignFilter, setCampaignFilter] = useState("all");
   const [editorFilter, setEditorFilter] = useState("all");
@@ -322,7 +323,7 @@ export default function Submissions({
               <th>Engagement</th>
               <th>Rate</th>
               <th>Payment</th>
-              <th>Actions</th>
+              {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
 
@@ -377,14 +378,16 @@ export default function Submissions({
                     <Status value={item.payment_status} />
                   </td>
 
-                  <td>
-                    <Actions
-                      edit={() => openModal("submissions", item)}
-                      remove={() =>
-                        deleteRecord("submissions", item.id)
-                      }
-                    />
-                  </td>
+                  {isAdmin && (
+                    <td>
+                      <Actions
+                        edit={() => openModal("submissions", item)}
+                        remove={() =>
+                          deleteRecord("submissions", item.id)
+                        }
+                      />
+                    </td>
+                  )}
                 </tr>
               );
             })}

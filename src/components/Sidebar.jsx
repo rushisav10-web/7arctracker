@@ -11,6 +11,14 @@ export default function Sidebar({
   profile,
   logout,
 }) {
+  const isAdmin = profile?.role === "admin";
+  const roleLabel = isAdmin ? "Administrator" : "Manager";
+
+  const displayName =
+    profile?.full_name || (isAdmin ? "Admin" : "Manager");
+
+  const avatarLetter = displayName.charAt(0).toUpperCase();
+
   return (
     <>
       <aside className={`sidebar ${mobileMenu ? "mobile-open" : ""}`}>
@@ -65,11 +73,11 @@ export default function Sidebar({
 
         <div className="sidebar-bottom">
           <div className="admin-info">
-            <div className="avatar">A</div>
+            <div className="avatar">{avatarLetter}</div>
 
             <div>
-              <strong>{profile.full_name || "Admin"}</strong>
-              <span>Administrator</span>
+              <strong>{displayName}</strong>
+              <span>{roleLabel}</span>
             </div>
           </div>
 

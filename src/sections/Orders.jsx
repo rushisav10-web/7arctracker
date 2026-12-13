@@ -1,6 +1,6 @@
 
 import { useMemo, useState } from "react";
-import { Actions, Empty, Status } from "../components/Shared";
+import { Actions, Empty } from "../components/Shared";
 import {
   X,
   FileText,
@@ -19,40 +19,30 @@ export default function Orders({
   deleteRecord,
   money,
   isAdmin = false,
+  isManager = false,
+  updateOrderPayment,
 }) {
   const [selectedBrief, setSelectedBrief] = useState(null);
-
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [stageFilter, setStageFilter] = useState("all");
   const [songFilter, setSongFilter] = useState("all");
   const [pageFilter, setPageFilter] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
 
   const query = search.toLowerCase().trim();
 
-  // DATE HELPERS
-
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   const getDueDate = (date) => {
     if (!date) return null;
-
     const parsed = new Date(`${date}T00:00:00`);
-
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   };
 
   const formatDueDate = (date) => {
     const parsed = getDueDate(date);
-
     return parsed ? parsed.toLocaleDateString() : "—";
   };
-
-  // FILTER OPTIONS
-
-  const statuses = [
-    ...new Set(orders.map((item) => item.status).filter(Boolean)),
-  ];
 
   const songs = [
     ...new Map(
@@ -72,8 +62,6 @@ export default function Orders({
     ).values(),
   ];
 
-  // CAMPAIGN DATA
-
   const campaignRows = useMemo(() => {
     return orders.map((item) => {
       const campaignSubmissions = submissions.filter(
@@ -89,10 +77,13 @@ export default function Orders({
           ? Math.min(Math.round((submitted / expected) * 100), 100)
           : 0;
 
+      const rate = Number(item.rate_per_video || 0);
+      const orderTotal = rate * expected;
+
       const budget = Number(item.budget || 0);
 
       const spent = campaignSubmissions.reduce(
-        (sum, sub) => sum + Number(sub.rate || 0),
+        (sum, sub) => sum + Number(sub.rate ?? rate),
         0
       );
 
@@ -119,14 +110,7 @@ export default function Orders({
         ? Number(((totalLikes / totalViews) * 100).toFixed(2))
         : 0;
 
-      const dueDate = item.due_date
-        ? new Date(`${item.due_date}T00:00:00`)
-        : null;
-
-      const validDueDate =
-        dueDate && !Number.isNaN(dueDate.getTime())
-          ? dueDate
-          : null;
+      const validDueDate = getDueDate(item.due_date);
 
       const daysRemaining = validDueDate
         ? Math.round(
@@ -136,7 +120,7 @@ export default function Orders({
 
       let deadlineStatus = "none";
 
-      if (validDueDate && item.status === "active" && remaining > 0) {
+      if (validDueDate && remaining > 0) {
         if (daysRemaining < 0) {
           deadlineStatus = "overdue";
         } else if (daysRemaining <= 7) {
@@ -144,8 +128,17 @@ export default function Orders({
         } else {
           deadlineStatus = "on-track";
         }
-      } else if (validDueDate && remaining === 0) {
+      } else if (validDueDate && remaining === 0 && expected > 0) {
         deadlineStatus = "completed";
+      }
+
+      let stage = "unpaid";
+
+      if (item.payment_status === "paid") {
+        stage =
+          expected > 0 && remaining === 0
+            ? "completed"
+            : "pending";
       }
 
       return {
@@ -154,6 +147,8 @@ export default function Orders({
         expected,
         remaining,
         progress,
+        rate,
+        orderTotal,
         budget,
         spent,
         budgetRemaining,
@@ -166,11 +161,16 @@ export default function Orders({
         validDueDate,
         daysRemaining,
         deadlineStatus,
+        stage,
       };
     });
   }, [orders, submissions]);
 
-  // SEARCH AND FILTERS
+  const stageCounts = {
+    unpaid: campaignRows.filter((item) => item.stage === "unpaid").length,
+    pending: campaignRows.filter((item) => item.stage === "pending").length,
+    completed: campaignRows.filter((item) => item.stage === "completed").length,
+  };
 
   let rows = campaignRows.filter((item) => {
     const song = getSong(item.song_id);
@@ -185,14 +185,16 @@ export default function Orders({
       item.totalViews,
       item.totalLikes,
       item.due_date,
+      item.orderTotal,
       song?.name,
       page?.username,
+      page?.paypal_email,
     ].some((field) =>
       String(field || "").toLowerCase().includes(query)
     );
 
-    const matchesStatus =
-      statusFilter === "all" || item.status === statusFilter;
+    const matchesStage =
+      stageFilter === "all" || item.stage === stageFilter;
 
     const matchesSong =
       songFilter === "all" || item.song_id === songFilter;
@@ -202,62 +204,43 @@ export default function Orders({
 
     return (
       matchesSearch &&
-      matchesStatus &&
+      matchesStage &&
       matchesSong &&
       matchesPage
     );
   });
 
-  // SORTING
-
   rows = [...rows].sort((a, b) => {
     switch (sortBy) {
       case "budget":
         return b.budget - a.budget;
-
       case "spent":
         return b.spent - a.spent;
-
       case "progress":
         return b.progress - a.progress;
-
       case "views":
         return b.totalViews - a.totalViews;
-
       case "likes":
         return b.totalLikes - a.totalLikes;
-
       case "averageViews":
         return b.averageViews - a.averageViews;
-
       case "engagement":
         return b.engagement - a.engagement;
-
-      case "dueDate": {
+      case "dueDate":
         if (!a.validDueDate && !b.validDueDate) return 0;
         if (!a.validDueDate) return 1;
         if (!b.validDueDate) return -1;
-
         return a.validDueDate - b.validDueDate;
-      }
-
       case "oldest":
-        return (
-          new Date(a.created_at || 0) -
-          new Date(b.created_at || 0)
-        );
-
+        return new Date(a.created_at || 0) - new Date(b.created_at || 0);
       case "newest":
       default:
-        return (
-          new Date(b.created_at || 0) -
-          new Date(a.created_at || 0)
-        );
+        return new Date(b.created_at || 0) - new Date(a.created_at || 0);
     }
   });
 
   const resetFilters = () => {
-    setStatusFilter("all");
+    setStageFilter("all");
     setSongFilter("all");
     setPageFilter("all");
     setSortBy("newest");
@@ -267,8 +250,6 @@ export default function Orders({
     minWidth: 155,
     maxWidth: "100%",
   };
-
-  // DEADLINE DISPLAY
 
   const renderDeadline = (item) => {
     if (!item.validDueDate) {
@@ -280,37 +261,12 @@ export default function Orders({
     if (item.deadlineStatus === "overdue") {
       return (
         <div style={{ minWidth: 115 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 5,
-              color: "#ff7777",
-              fontWeight: 600,
-              fontSize: 12,
-            }}
-          >
+          <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#ff7777", fontWeight: 600, fontSize: 12 }}>
             <AlertTriangle size={13} />
             Overdue
           </div>
-
-          <div
-            style={{
-              color: "#aaa",
-              fontSize: 11,
-              marginTop: 5,
-            }}
-          >
-            {dateText}
-          </div>
-
-          <div
-            style={{
-              color: "#ff7777",
-              fontSize: 10,
-              marginTop: 3,
-            }}
-          >
+          <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
+          <div style={{ color: "#ff7777", fontSize: 10, marginTop: 3 }}>
             {Math.abs(item.daysRemaining)} days late
           </div>
         </div>
@@ -320,31 +276,11 @@ export default function Orders({
     if (item.deadlineStatus === "upcoming") {
       return (
         <div style={{ minWidth: 115 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 5,
-              color: "#e9bc68",
-              fontWeight: 600,
-              fontSize: 12,
-            }}
-          >
+          <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#e9bc68", fontWeight: 600, fontSize: 12 }}>
             <Clock size={13} />
-            {item.daysRemaining === 0
-              ? "Due today"
-              : `${item.daysRemaining} days left`}
+            {item.daysRemaining === 0 ? "Due today" : `${item.daysRemaining} days left`}
           </div>
-
-          <div
-            style={{
-              color: "#aaa",
-              fontSize: 11,
-              marginTop: 5,
-            }}
-          >
-            {dateText}
-          </div>
+          <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
         </div>
       );
     }
@@ -352,128 +288,94 @@ export default function Orders({
     if (item.deadlineStatus === "completed") {
       return (
         <div style={{ minWidth: 115 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 5,
-              color: "#65d6a0",
-              fontWeight: 600,
-              fontSize: 12,
-            }}
-          >
+          <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#65d6a0", fontWeight: 600, fontSize: 12 }}>
             <CheckCircle2 size={13} />
             Completed
           </div>
-
-          <div
-            style={{
-              color: "#aaa",
-              fontSize: 11,
-              marginTop: 5,
-            }}
-          >
-            {dateText}
-          </div>
+          <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
         </div>
       );
     }
 
     return (
       <div style={{ minWidth: 115 }}>
-        <div
-          style={{
-            color: "#65d6a0",
-            fontWeight: 600,
-            fontSize: 12,
-          }}
-        >
-          On track
-        </div>
-
-        <div
-          style={{
-            color: "#aaa",
-            fontSize: 11,
-            marginTop: 5,
-          }}
-        >
-          {dateText}
-        </div>
-
-        <div
-          style={{
-            color: "#898194",
-            fontSize: 10,
-            marginTop: 3,
-          }}
-        >
+        <div style={{ color: "#65d6a0", fontWeight: 600, fontSize: 12 }}>On track</div>
+        <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
+        <div style={{ color: "#898194", fontSize: 10, marginTop: 3 }}>
           {item.daysRemaining} days left
         </div>
       </div>
     );
   };
 
+  const stageLabel = {
+    unpaid: "Unpaid",
+    pending: "Pending",
+    completed: "Completed",
+  };
+
+  const stageColor = {
+    unpaid: "#f0b75e",
+    pending: "#a78bfa",
+    completed: "#65d6a0",
+  };
+
   return (
     <>
-      {/* FILTERS */}
-
       <div
         style={{
-          display: "flex",
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
           gap: 12,
-          flexWrap: "wrap",
-          alignItems: "center",
-          marginBottom: 18,
+          marginBottom: 20,
         }}
       >
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          style={selectStyle}
-        >
-          <option value="all">All Statuses</option>
+        {["unpaid", "pending", "completed"].map((stage) => (
+          <button
+            key={stage}
+            type="button"
+            onClick={() => setStageFilter(stageFilter === stage ? "all" : stage)}
+            style={{
+              textAlign: "left",
+              padding: 16,
+              borderRadius: 10,
+              border: `1px solid ${stageFilter === stage ? stageColor[stage] : "#30283f"}`,
+              background: "#151221",
+              color: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ color: "#aaa", fontSize: 12 }}>{stageLabel[stage]} Orders</div>
+            <div style={{ fontSize: 25, fontWeight: 700, marginTop: 5 }}>
+              {stageCounts[stage]}
+            </div>
+          </button>
+        ))}
+      </div>
 
-          {statuses.map((status) => (
-            <option key={status} value={status}>
-              {status}
-            </option>
-          ))}
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 18 }}>
+        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} style={selectStyle}>
+          <option value="all">All Order Stages</option>
+          <option value="unpaid">Unpaid</option>
+          <option value="pending">Pending</option>
+          <option value="completed">Completed</option>
         </select>
 
-        <select
-          value={songFilter}
-          onChange={(e) => setSongFilter(e.target.value)}
-          style={selectStyle}
-        >
+        <select value={songFilter} onChange={(e) => setSongFilter(e.target.value)} style={selectStyle}>
           <option value="all">All Songs</option>
-
           {songs.map((song) => (
-            <option key={song.id} value={song.id}>
-              {song.name}
-            </option>
+            <option key={song.id} value={song.id}>{song.name}</option>
           ))}
         </select>
 
-        <select
-          value={pageFilter}
-          onChange={(e) => setPageFilter(e.target.value)}
-          style={selectStyle}
-        >
+        <select value={pageFilter} onChange={(e) => setPageFilter(e.target.value)} style={selectStyle}>
           <option value="all">All Editors</option>
-
           {pages.map((page) => (
-            <option key={page.id} value={page.id}>
-              {page.username}
-            </option>
+            <option key={page.id} value={page.id}>{page.username}</option>
           ))}
         </select>
 
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={selectStyle}
-        >
+        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={selectStyle}>
           <option value="newest">Newest First</option>
           <option value="oldest">Oldest First</option>
           <option value="dueDate">Earliest Due Date</option>
@@ -486,39 +388,24 @@ export default function Orders({
           <option value="engagement">Highest Engagement</option>
         </select>
 
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={resetFilters}
-        >
+        <button type="button" className="secondary-button" onClick={resetFilters}>
           Reset Filters
         </button>
       </div>
 
-      {/* RESULTS COUNT */}
-
-      <div
-        style={{
-          color: "#898194",
-          fontSize: 13,
-          marginBottom: 12,
-        }}
-      >
-        Showing {rows.length} of {orders.length} campaigns
+      <div style={{ color: "#898194", fontSize: 13, marginBottom: 12 }}>
+        Showing {rows.length} of {orders.length} orders
       </div>
-
-      {/* ORDERS TABLE */}
 
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Order</th>
+              <th>Order / Editor</th>
               <th>Song</th>
-              <th>Page / Editor</th>
               <th>Progress</th>
-              <th>Due Date</th>
               <th>Rate / Video</th>
+              <th>Order Total</th>
               <th>Budget</th>
               <th>Spent</th>
               <th>Remaining</th>
@@ -526,202 +413,126 @@ export default function Orders({
               <th>Likes</th>
               <th>Avg. Views</th>
               <th>Engagement</th>
+              <th>Due Date</th>
+              <th>Payment</th>
+              <th>Stage</th>
               <th>Brief</th>
-              <th>Status</th>
               {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
 
           <tbody>
-            {rows.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <strong>{item.name}</strong>
-                </td>
+            {rows.map((item) => {
+              const page = getPage(item.page_id);
+              const canMarkPaid =
+                (isAdmin || isManager) &&
+                item.payment_status !== "paid" &&
+                item.expected > 0 &&
+                typeof updateOrderPayment === "function";
 
-                <td>
-                  {getSong(item.song_id)?.name || "—"}
-                </td>
-
-                <td>
-                  {getPage(item.page_id)?.username || "—"}
-                </td>
-
-                <td>
-                  <div style={{ minWidth: 125 }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        marginBottom: 7,
-                        fontSize: 11,
-                      }}
-                    >
-                      <strong>
-                        {item.submitted} / {item.expected}
-                      </strong>
-
-                      <span style={{ color: "#b99aff" }}>
-                        {item.progress}%
-                      </span>
+              return (
+                <tr key={item.id}>
+                  <td>
+                    <strong>{item.name}</strong>
+                    <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>
+                      {page?.username || "—"}
                     </div>
-
-                    <div
-                      style={{
-                        height: 6,
-                        width: "100%",
-                        background: "#30283c",
-                        borderRadius: 20,
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: "100%",
-                          width: `${item.progress}%`,
-                          background: "#9b6be8",
-                          borderRadius: 20,
-                          transition: "width .3s ease",
-                        }}
-                      />
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: 6,
-                        color: "#898194",
-                        fontSize: 10,
-                      }}
-                    >
-                      {item.remaining === 0
-                        ? "Target reached"
-                        : `${item.remaining} remaining`}
-                    </div>
-                  </div>
-                </td>
-
-                <td>{renderDeadline(item)}</td>
-
-                <td>{money(item.rate_per_video)}</td>
-
-                <td>{money(item.budget)}</td>
-
-                <td>
-                  <div style={{ minWidth: 105 }}>
-                    <strong>{money(item.spent)}</strong>
-
-                    {item.budget > 0 && (
-                      <div
-                        style={{
-                          height: 5,
-                          width: "100%",
-                          marginTop: 7,
-                          background: "#30283c",
-                          borderRadius: 20,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <div
-                          style={{
-                            height: "100%",
-                            width: `${item.budgetProgress}%`,
-                            background: item.overBudget
-                              ? "#ef6464"
-                              : "#9b6be8",
-                            borderRadius: 20,
-                          }}
-                        />
+                    {page?.paypal_email && (
+                      <div style={{ color: "#898194", fontSize: 10, marginTop: 3 }}>
+                        {page.paypal_email}
                       </div>
                     )}
-                  </div>
-                </td>
-
-                <td>
-                  <span
-                    style={{
-                      color: item.overBudget ? "#ff7777" : "#b99aff",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {money(item.budgetRemaining)}
-                  </span>
-
-                  {item.overBudget && (
-                    <div
-                      style={{
-                        color: "#ff7777",
-                        fontSize: 10,
-                        marginTop: 4,
-                      }}
-                    >
-                      Over budget
-                    </div>
-                  )}
-                </td>
-
-                <td>
-                  <strong>
-                    {item.totalViews.toLocaleString("en-US")}
-                  </strong>
-                </td>
-
-                <td>
-                  {item.totalLikes.toLocaleString("en-US")}
-                </td>
-
-                <td>
-                  {item.averageViews.toLocaleString("en-US")}
-                </td>
-
-                <td>
-                  <span
-                    style={{
-                      color: "#b99aff",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {item.engagement}%
-                  </span>
-                </td>
-
-                <td>
-                  {item.brief ? (
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => setSelectedBrief(item)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      <FileText size={14} />
-                      View Brief
-                    </button>
-                  ) : (
-                    <span style={{ color: "#898194" }}>
-                      No brief
-                    </span>
-                  )}
-                </td>
-
-                <td>
-                  <Status value={item.status} />
-                </td>
-
-                {isAdmin && (
-                  <td>
-                    <Actions
-                      edit={() => openModal("orders", item)}
-                      remove={() => deleteRecord("orders", item.id)}
-                    />
                   </td>
-                )}
-              </tr>
-            ))}
+
+                  <td>{getSong(item.song_id)?.name || "—"}</td>
+
+                  <td>
+                    <div style={{ minWidth: 125 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 7, fontSize: 11 }}>
+                        <strong>{item.submitted} / {item.expected}</strong>
+                        <span style={{ color: "#b99aff" }}>{item.progress}%</span>
+                      </div>
+                      <div style={{ height: 6, width: "100%", background: "#30283c", borderRadius: 20, overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: `${item.progress}%`, background: "#9b6be8", borderRadius: 20 }} />
+                      </div>
+                      <div style={{ marginTop: 6, color: "#898194", fontSize: 10 }}>
+                        {item.remaining === 0 && item.expected > 0
+                          ? "Target reached"
+                          : `${item.remaining} remaining`}
+                      </div>
+                    </div>
+                  </td>
+
+                  <td>{money(item.rate_per_video)}</td>
+                  <td><strong>{money(item.orderTotal)}</strong></td>
+                  <td>{money(item.budget)}</td>
+                  <td>{money(item.spent)}</td>
+
+                  <td>
+                    <span style={{ color: item.overBudget ? "#ff7777" : "#b99aff", fontWeight: 600 }}>
+                      {money(item.budgetRemaining)}
+                    </span>
+                    {item.overBudget && (
+                      <div style={{ color: "#ff7777", fontSize: 10, marginTop: 4 }}>Over budget</div>
+                    )}
+                  </td>
+
+                  <td>{item.totalViews.toLocaleString("en-US")}</td>
+                  <td>{item.totalLikes.toLocaleString("en-US")}</td>
+                  <td>{item.averageViews.toLocaleString("en-US")}</td>
+                  <td><span style={{ color: "#b99aff", fontWeight: 600 }}>{item.engagement}%</span></td>
+
+                  <td>{renderDeadline(item)}</td>
+
+                  <td>
+                    <div style={{ color: item.payment_status === "paid" ? "#65d6a0" : "#f0b75e", fontWeight: 600, fontSize: 12 }}>
+                      {item.payment_status === "paid" ? "Paid" : "Unpaid"}
+                    </div>
+                    {canMarkPaid && (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        style={{ marginTop: 7, fontSize: 11, padding: "6px 9px" }}
+                        onClick={() => updateOrderPayment(item.id)}
+                      >
+                        Mark as paid
+                      </button>
+                    )}
+                  </td>
+
+                  <td>
+                    <span style={{ color: stageColor[item.stage], fontWeight: 700, fontSize: 12 }}>
+                      {stageLabel[item.stage]}
+                    </span>
+                  </td>
+
+                  <td>
+                    {item.brief ? (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setSelectedBrief(item)}
+                        style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+                      >
+                        <FileText size={14} />
+                        View Brief
+                      </button>
+                    ) : (
+                      <span style={{ color: "#898194" }}>No brief</span>
+                    )}
+                  </td>
+
+                  {isAdmin && (
+                    <td>
+                      <Actions
+                        edit={() => openModal("orders", item)}
+                        remove={() => deleteRecord("orders", item.id)}
+                      />
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 
@@ -730,14 +541,10 @@ export default function Orders({
         )}
       </div>
 
-      {/* CAMPAIGN BRIEF MODAL */}
-
       {selectedBrief && (
         <div
           className="modal-backdrop"
-          onMouseDown={(e) =>
-            e.target === e.currentTarget && setSelectedBrief(null)
-          }
+          onMouseDown={(e) => e.target === e.currentTarget && setSelectedBrief(null)}
         >
           <div className="modal-card">
             <div className="modal-heading">
@@ -745,39 +552,28 @@ export default function Orders({
                 <h2>{selectedBrief.name}</h2>
                 <p>Campaign Brief & Instructions</p>
               </div>
-
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setSelectedBrief(null)}
-              >
+              <button type="button" className="icon-button" onClick={() => setSelectedBrief(null)}>
                 <X size={20} />
               </button>
             </div>
 
-            <div
-              style={{
-                padding: 16,
-                background: "#0d0b15",
-                border: "1px solid #30283c",
-                borderRadius: 10,
-                color: "#e5e0ed",
-                lineHeight: 1.7,
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-                maxHeight: "55vh",
-                overflowY: "auto",
-              }}
-            >
+            <div style={{
+              padding: 16,
+              background: "#0d0b15",
+              border: "1px solid #30283c",
+              borderRadius: 10,
+              color: "#e5e0ed",
+              lineHeight: 1.7,
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              maxHeight: "55vh",
+              overflowY: "auto",
+            }}>
               {selectedBrief.brief}
             </div>
 
             <div className="modal-footer">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => setSelectedBrief(null)}
-              >
+              <button type="button" className="primary-button" onClick={() => setSelectedBrief(null)}>
                 Close
               </button>
             </div>

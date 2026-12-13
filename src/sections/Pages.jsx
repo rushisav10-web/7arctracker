@@ -29,17 +29,23 @@ export default function Pages({
         (submission) => orderIds.has(submission.order_id)
       );
 
-      const paid = editorSubmissions
-        .filter((item) => item.payment_status === "paid")
+      const paid = editorOrders
+        .filter((order) => order.payment_status === "paid")
         .reduce(
-          (sum, item) => sum + Number(item.rate || 0),
+          (sum, order) =>
+            sum +
+            Number(order.rate_per_video || 0) *
+              Number(order.expected_videos || 0),
           0
         );
 
-      const outstanding = editorSubmissions
-        .filter((item) => item.payment_status !== "paid")
+      const outstanding = editorOrders
+        .filter((order) => order.payment_status !== "paid")
         .reduce(
-          (sum, item) => sum + Number(item.rate || 0),
+          (sum, order) =>
+            sum +
+            Number(order.rate_per_video || 0) *
+              Number(order.expected_videos || 0),
           0
         );
 

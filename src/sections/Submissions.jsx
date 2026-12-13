@@ -1,6 +1,6 @@
 
-import { useMemo, useState } from "react";
-import { Actions, Empty, Status } from "../components/Shared";
+import { useState } from "react";
+import { Actions, Empty } from "../components/Shared";
 
 export default function Submissions({
   submissions,
@@ -12,15 +12,13 @@ export default function Submissions({
   money,
   number,
   isAdmin = false,
+  isManager = false,
 }) {
   const [campaignFilter, setCampaignFilter] = useState("all");
   const [editorFilter, setEditorFilter] = useState("all");
-  const [paymentFilter, setPaymentFilter] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
 
   const query = search.toLowerCase().trim();
-
-  // AVAILABLE FILTER OPTIONS
 
   const campaigns = [
     ...new Map(
@@ -43,47 +41,30 @@ export default function Submissions({
     ).values(),
   ];
 
-  // FILTER SUBMISSIONS
-
   let rows = submissions.filter((item) => {
     const order = getOrder(item.order_id);
     const page = order ? getPage(order.page_id) : null;
 
     const matchesSearch = [
       item.video_url,
-      item.payment_status,
       item.notes,
       item.views,
       item.likes,
       item.rate,
       order?.name,
       page?.username,
-      page?.paypal_email,
     ].some((field) =>
       String(field || "").toLowerCase().includes(query)
     );
 
     const matchesCampaign =
-      campaignFilter === "all" ||
-      item.order_id === campaignFilter;
+      campaignFilter === "all" || item.order_id === campaignFilter;
 
     const matchesEditor =
-      editorFilter === "all" ||
-      page?.id === editorFilter;
+      editorFilter === "all" || page?.id === editorFilter;
 
-    const matchesPayment =
-      paymentFilter === "all" ||
-      item.payment_status === paymentFilter;
-
-    return (
-      matchesSearch &&
-      matchesCampaign &&
-      matchesEditor &&
-      matchesPayment
-    );
+    return matchesSearch && matchesCampaign && matchesEditor;
   });
-
-  // PERFORMANCE SUMMARY
 
   const totalViews = rows.reduce(
     (sum, item) => sum + Number(item.views || 0),
@@ -107,8 +88,6 @@ export default function Submissions({
   const engagementRate = totalViews
     ? ((totalLikes / totalViews) * 100).toFixed(2)
     : "0.00";
-
-  // SORT SUBMISSIONS
 
   rows = [...rows].sort((a, b) => {
     if (sortBy === "views") {
@@ -147,7 +126,6 @@ export default function Submissions({
   const resetFilters = () => {
     setCampaignFilter("all");
     setEditorFilter("all");
-    setPaymentFilter("all");
     setSortBy("newest");
   };
 
@@ -178,8 +156,6 @@ export default function Submissions({
 
   return (
     <>
-      {/* PERFORMANCE SUMMARY */}
-
       <div
         style={{
           display: "grid",
@@ -189,42 +165,35 @@ export default function Submissions({
         }}
       >
         <div style={statCardStyle}>
+          <div style={statLabelStyle}>Total Videos</div>
+          <div style={statValueStyle}>{number(rows.length)}</div>
+        </div>
+
+        <div style={statCardStyle}>
           <div style={statLabelStyle}>Total Views</div>
-          <div style={statValueStyle}>
-            {number(totalViews)}
-          </div>
+          <div style={statValueStyle}>{number(totalViews)}</div>
         </div>
 
         <div style={statCardStyle}>
           <div style={statLabelStyle}>Total Likes</div>
-          <div style={statValueStyle}>
-            {number(totalLikes)}
-          </div>
+          <div style={statValueStyle}>{number(totalLikes)}</div>
         </div>
 
         <div style={statCardStyle}>
           <div style={statLabelStyle}>Average Views / Video</div>
-          <div style={statValueStyle}>
-            {number(averageViews)}
-          </div>
+          <div style={statValueStyle}>{number(averageViews)}</div>
         </div>
 
         <div style={statCardStyle}>
           <div style={statLabelStyle}>Engagement Rate</div>
-          <div style={statValueStyle}>
-            {engagementRate}%
-          </div>
+          <div style={statValueStyle}>{engagementRate}%</div>
         </div>
 
         <div style={statCardStyle}>
           <div style={statLabelStyle}>Total Video Spend</div>
-          <div style={statValueStyle}>
-            {money(totalSpend)}
-          </div>
+          <div style={statValueStyle}>{money(totalSpend)}</div>
         </div>
       </div>
-
-      {/* FILTERS */}
 
       <div
         style={{
@@ -264,17 +233,6 @@ export default function Submissions({
         </select>
 
         <select
-          value={paymentFilter}
-          onChange={(e) => setPaymentFilter(e.target.value)}
-          style={selectStyle}
-        >
-          <option value="all">All Payments</option>
-          <option value="paid">Paid</option>
-          <option value="pending">Pending</option>
-          <option value="unpaid">Unpaid</option>
-        </select>
-
-        <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value)}
           style={selectStyle}
@@ -296,8 +254,6 @@ export default function Submissions({
         </button>
       </div>
 
-      {/* RESULTS COUNT */}
-
       <div
         style={{
           color: "#898194",
@@ -308,8 +264,6 @@ export default function Submissions({
         Showing {number(rows.length)} of {number(submissions.length)} submissions
       </div>
 
-      {/* SUBMISSIONS TABLE */}
-
       <div className="table-wrap">
         <table>
           <thead>
@@ -317,13 +271,11 @@ export default function Submissions({
               <th>Video</th>
               <th>Order</th>
               <th>Page / Editor</th>
-              <th>PayPal email</th>
               <th>Views</th>
               <th>Likes</th>
               <th>Engagement</th>
               <th>Rate</th>
-              <th>Payment</th>
-              {isAdmin && <th>Actions</th>}
+              {(isAdmin || isManager) && <th>Actions</th>}
             </tr>
           </thead>
 
@@ -352,40 +304,34 @@ export default function Submissions({
                   </td>
 
                   <td>{order?.name || "Deleted order"}</td>
-
                   <td>{page?.username || "—"}</td>
-
-                  <td>{page?.paypal_email || "—"}</td>
-
                   <td>{number(views)}</td>
-
                   <td>{number(likes)}</td>
 
                   <td>
-                    <span
-                      style={{
-                        color: "#b99aff",
-                        fontWeight: 600,
-                      }}
-                    >
+                    <span style={{ color: "#b99aff", fontWeight: 600 }}>
                       {engagement}%
                     </span>
                   </td>
 
                   <td>{money(item.rate)}</td>
 
-                  <td>
-                    <Status value={item.payment_status} />
-                  </td>
-
-                  {isAdmin && (
+                  {(isAdmin || isManager) && (
                     <td>
-                      <Actions
-                        edit={() => openModal("submissions", item)}
-                        remove={() =>
-                          deleteRecord("submissions", item.id)
-                        }
-                      />
+                      {isAdmin ? (
+                        <Actions
+                          edit={() => openModal("submissions", item)}
+                          remove={() => deleteRecord("submissions", item.id)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => openModal("submissions", item)}
+                        >
+                          Edit
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>

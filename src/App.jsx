@@ -92,6 +92,13 @@ function formatDate(value) {
   });
 }
 
+function orderAmount(order) {
+  return (
+    Number(order?.rate_per_video || 0) *
+    Number(order?.expected_videos || 0)
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -174,9 +181,7 @@ export default function App() {
       const results = await Promise.all(queries);
       const failed = results.find((result) => result.error);
 
-      if (failed) {
-        throw failed.error;
-      }
+      if (failed) throw failed.error;
 
       setSongs(results[0].data || []);
       setPages(results[1].data || []);
@@ -209,9 +214,7 @@ export default function App() {
 
       if (!mounted) return;
 
-      if (error) {
-        setAuthError(error.message);
-      }
+      if (error) setAuthError(error.message);
 
       setUser(data?.session?.user || null);
 
@@ -301,7 +304,6 @@ export default function App() {
   async function logActivity(action, entityType, entityName, details = "") {
     if (!user) return;
 
-    // Managers can only log payment updates.
     if (
       !isAdmin &&
       !(isManager && action === "Payment Updated" && entityType === "Payment")
@@ -397,7 +399,6 @@ export default function App() {
     if (!isAdmin) return;
 
     const file = event.target.files?.[0];
-
     if (!file) return;
 
     try {
@@ -511,9 +512,7 @@ export default function App() {
       password,
     });
 
-    if (error) {
-      setAuthError(error.message);
-    }
+    if (error) setAuthError(error.message);
 
     setLoggingIn(false);
   }
@@ -543,7 +542,9 @@ export default function App() {
   // --------------------------------
 
   function openModal(type, item = null) {
-    if (!isAdmin) return;
+    if (!isAdmin && !(isManager && type === "submissions")) {
+      return;
+    }
 
     const defaults = {
       songs: {
@@ -576,7 +577,6 @@ export default function App() {
         rate: 0,
         views: 0,
         likes: 0,
-        payment_status: "unpaid",
         notes: "",
       },
     };
@@ -606,79 +606,158 @@ export default function App() {
   async function saveRecord(e) {
     e.preventDefault();
 
-    if (!isAdmin || !modal || !user) return;
+    if (!modal || !user) return;
+
+    const type = modal.type;
+    const wasEditing = Boolean(modal.item?.id);
+
+    if (!isAdmin && !(isManager && type === "submissions")) {
+      alert("You do not have permission to make this change.");
+      return;
+    }
 
     setSaving(true);
 
     try {
-      const type = modal.type;
-      const table = type;
-      const wasEditing = Boolean(modal.item?.id);
       const payload = { ...form };
 
       delete payload.id;
       delete payload.created_at;
       delete payload.updated_at;
 
-      if (type === "orders") {
-        payload.expected_videos = Number(payload.expected_videos || 0);
-        payload.rate_per_video = Number(payload.rate_per_video || 0);
-        payload.budget = Number(payload.budget || 0);
-        payload.due_date = payload.due_date || null;
-      }
-
-      if (type === "submissions") {
-        payload.rate = Number(payload.rate || 0);
-        payload.views = Number(payload.views || 0);
-        payload.likes = Number(payload.likes || 0);
-
-        if (payload.payment_status === "paid" && !payload.paid_at) {
-          payload.paid_at = new Date().toISOString();
-        }
-
-        if (payload.payment_status !== "paid") {
-          payload.paid_at = null;
-        }
-      }
-
       let result;
 
-      if (wasEditing) {
-        result = await supabase
-          .from(table)
-          .update(payload)
-          .eq("id", modal.item.id);
+      // MANAGER SUBMISSION PERMISSIONS
+
+      if (isManager && type === "submissions") {
+        const existing = wasEditing
+          ? submissions.find((item) => item.id === modal.item.id)
+          : null;
+
+        if (wasEditing && !existing) {
+          throw new Error("Submission not found. Please refresh and try again.");
+        }
+
+        if (wasEditing) {
+          const allowedPayload = {
+            video_url: payload.video_url,
+            views: Number(payload.views || 0),
+            likes: Number(payload.likes || 0),
+            notes: payload.notes || "",
+          };
+
+          result = await supabase
+            .from("submissions")
+            .update(allowedPayload)
+            .eq("id", modal.item.id)
+            .select("id")
+            .maybeSingle();
+        } else {
+          const selectedOrder = orders.find(
+            (order) => order.id === payload.order_id
+          );
+
+          if (!selectedOrder) {
+            throw new Error("Please select a valid order.");
+          }
+
+          if (selectedOrder.payment_status !== "paid") {
+            throw new Error("Only paid orders can receive submissions.");
+          }
+
+          const submittedCount = submissions.filter(
+            (item) => item.order_id === selectedOrder.id
+          ).length;
+
+          if (
+            submittedCount >=
+            Number(selectedOrder.expected_videos || 0)
+          ) {
+            throw new Error("All expected videos for this order have already been submitted.");
+          }
+
+          result = await supabase
+            .from("submissions")
+            .insert({
+              order_id: selectedOrder.id,
+              video_url: payload.video_url,
+              rate: Number(selectedOrder.rate_per_video || 0),
+              views: Number(payload.views || 0),
+              likes: Number(payload.likes || 0),
+              notes: payload.notes || "",
+              created_by: user.id,
+            })
+            .select("id")
+            .maybeSingle();
+        }
       } else {
-        payload.created_by = user.id;
+        // ADMIN RECORD SAVING
 
-        result = await supabase
-          .from(table)
-          .insert(payload);
+        if (type === "orders") {
+          payload.expected_videos = Number(payload.expected_videos || 0);
+          payload.rate_per_video = Number(payload.rate_per_video || 0);
+          payload.budget = Number(payload.budget || 0);
+          payload.due_date = payload.due_date || null;
+
+          if (!wasEditing) {
+            payload.payment_status = "unpaid";
+            payload.paid_at = null;
+            payload.paid_by = null;
+          }
+        }
+
+        if (type === "submissions") {
+          payload.rate = Number(payload.rate || 0);
+          payload.views = Number(payload.views || 0);
+          payload.likes = Number(payload.likes || 0);
+
+          delete payload.payment_status;
+          delete payload.paid_at;
+        }
+
+        if (wasEditing) {
+          result = await supabase
+            .from(type)
+            .update(payload)
+            .eq("id", modal.item.id);
+        } else {
+          payload.created_by = user.id;
+
+          result = await supabase
+            .from(type)
+            .insert(payload);
+        }
       }
 
-      if (result.error) {
-        throw result.error;
+      if (result.error) throw result.error;
+
+      if (isManager && type === "submissions" && !result.data) {
+        throw new Error(
+          "Submission was not saved. Check your Supabase permissions and try again."
+        );
       }
 
-      const label = entityLabels[type];
-      const entityName =
-        payload.name ||
-        payload.username ||
-        payload.video_url ||
-        modal.item?.name ||
-        modal.item?.username ||
-        modal.item?.video_url ||
-        label;
+      if (isAdmin) {
+        const label = entityLabels[type];
+        const entityName =
+          payload.name ||
+          payload.username ||
+          payload.video_url ||
+          modal.item?.name ||
+          modal.item?.username ||
+          modal.item?.video_url ||
+          label;
 
-      await logActivity(
-        wasEditing ? "Updated" : "Created",
-        label,
-        entityName,
-        `${label} ${wasEditing ? "updated" : "created"} successfully.`
-      );
+        await logActivity(
+          wasEditing ? "Updated" : "Created",
+          label,
+          entityName,
+          `${label} ${wasEditing ? "updated" : "created"} successfully.`
+        );
+      }
 
       closeModal();
-      await loadData("admin");
+      await loadData(profile?.role);
     } catch (error) {
       console.error("Save error:", error);
       alert(error.message || "Could not save record.");
@@ -783,62 +862,75 @@ export default function App() {
   }
 
   // --------------------------------
-  // UPDATE PAYMENT STATUS
+  // MARK ORDER AS PAID
   // --------------------------------
 
-  async function updatePayment(id, status) {
-    const existing = submissions.find((item) => item.id === id);
-
-    if (!existing) {
-      alert("Payment record not found.");
-      return;
-    }
-
+  async function updateOrderPayment(id) {
     if (!isAdmin && !isManager) {
       alert("You do not have permission to update payments.");
       return;
     }
 
-    if (isManager) {
-      if (existing.payment_status === "paid") {
-        alert("This payment is already marked as paid.");
-        return;
-      }
+    const order = orders.find((item) => item.id === id);
 
-      if (status !== "paid") {
-        alert("Managers can only mark payments as paid.");
-        return;
-      }
-    }
-
-    const previousStatus = existing.payment_status || "unknown";
-
-    const payload = {
-      payment_status: status,
-      paid_at:
-        status === "paid"
-          ? existing.paid_at || new Date().toISOString()
-          : null,
-    };
-
-    const { error } = await supabase
-      .from("submissions")
-      .update(payload)
-      .eq("id", id);
-
-    if (error) {
-      alert(error.message);
+    if (!order) {
+      alert("Order not found. Please refresh and try again.");
       return;
     }
 
-    await logActivity(
-      "Payment Updated",
-      "Payment",
-      existing.video_url || "Video submission",
-      `Payment status changed from ${previousStatus} to ${status}.`
+    if (order.payment_status === "paid") {
+      alert("This order is already marked as paid.");
+      return;
+    }
+
+    if (!user) {
+      alert("Please sign in again.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Mark this order as PAID?\n\n` +
+      `Order: ${order.name}\n` +
+      `Total: ${money(orderAmount(order))}\n\n` +
+      `Only do this after the editor has actually been paid.`
     );
 
-    await loadData(profile?.role);
+    if (!confirmed) return;
+
+    try {
+      const paidAt = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from("orders")
+        .update({
+          payment_status: "paid",
+          paid_at: paidAt,
+          paid_by: user.id,
+        })
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!data) {
+        throw new Error(
+          "Payment was not updated. Check your Supabase permissions and try again."
+        );
+      }
+
+      await logActivity(
+        "Payment Updated",
+        "Payment",
+        order.name || "Order payment",
+        `Order payment marked as paid. Total: ${money(orderAmount(order))}.`
+      );
+
+      await loadData(profile?.role);
+    } catch (error) {
+      console.error("Order payment update error:", error);
+      alert(error.message || "Could not update order payment.");
+    }
   }
 
   // --------------------------------
@@ -872,17 +964,23 @@ export default function App() {
     [submissions]
   );
 
-  const paidTotal = submissions
-    .filter((item) => item.payment_status === "paid")
-    .reduce((sum, item) => sum + Number(item.rate || 0), 0);
+  const paidTotal = useMemo(
+    () =>
+      orders
+        .filter((order) => order.payment_status === "paid")
+        .reduce((sum, order) => sum + orderAmount(order), 0),
+    [orders]
+  );
 
-  const pendingTotal = submissions
-    .filter((item) => item.payment_status === "pending")
-    .reduce((sum, item) => sum + Number(item.rate || 0), 0);
+  const unpaidTotal = useMemo(
+    () =>
+      orders
+        .filter((order) => order.payment_status !== "paid")
+        .reduce((sum, order) => sum + orderAmount(order), 0),
+    [orders]
+  );
 
-  const unpaidTotal = submissions
-    .filter((item) => item.payment_status === "unpaid")
-    .reduce((sum, item) => sum + Number(item.rate || 0), 0);
+  const pendingTotal = 0;
 
   // --------------------------------
   // ACTIVITY LOG FILTER
@@ -1109,7 +1207,11 @@ export default function App() {
           setMobileMenu={setMobileMenu}
           refreshing={refreshing}
           loadData={() => loadData(profile?.role)}
-          addButton={isAdmin ? addButtons[active] : null}
+          addButton={
+            isAdmin || (isManager && active === "submissions")
+              ? addButtons[active]
+              : null
+          }
           openModal={openModal}
           active={active}
         />
@@ -1244,6 +1346,8 @@ export default function App() {
               deleteRecord={deleteRecord}
               money={money}
               isAdmin={isAdmin}
+              isManager={isManager}
+              updateOrderPayment={updateOrderPayment}
             />
           )}
 
@@ -1285,18 +1389,19 @@ export default function App() {
               money={money}
               number={number}
               isAdmin={isAdmin}
+              isManager={isManager}
             />
           )}
 
           {active === "payments" && (
             <Payments
-              submissions={submissions}
+              orders={orders}
               search={search}
-              getOrder={getOrder}
               getPage={getPage}
-              updatePayment={updatePayment}
+              updateOrderPayment={updateOrderPayment}
               money={money}
               isAdmin={isAdmin}
+              isManager={isManager}
             />
           )}
 
@@ -1480,7 +1585,7 @@ export default function App() {
         </div>
       </main>
 
-      {isAdmin && (
+      {(isAdmin || isManager) && (
         <Modal
           modal={modal}
           closeModal={closeModal}
@@ -1490,7 +1595,10 @@ export default function App() {
           songs={songs}
           pages={pages}
           orders={orders}
+          submissions={submissions}
           saving={saving}
+          isAdmin={isAdmin}
+          isManager={isManager}
         />
       )}
     </div>

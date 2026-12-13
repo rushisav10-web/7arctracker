@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { PerformanceTable } from "../components/Shared";
 
 export default function Reports({
@@ -16,15 +16,20 @@ export default function Reports({
 
   const now = new Date();
 
-  const filteredSubmissions = submissions.filter((item) => {
+  const isWithinPeriod = (date) => {
     if (reportPeriod === "all") return true;
+    if (!date) return false;
 
     const days = Number(reportPeriod);
     const cutoff = new Date(now);
     cutoff.setDate(cutoff.getDate() - days);
 
-    return new Date(item.created_at) >= cutoff;
-  });
+    return new Date(date) >= cutoff;
+  };
+
+  const filteredSubmissions = submissions.filter((item) =>
+    isWithinPeriod(item.created_at)
+  );
 
   // --------------------------------
   // CSV EXPORT
@@ -80,8 +85,6 @@ export default function Reports({
         Views: Number(item.views || 0),
         Likes: Number(item.likes || 0),
         Rate: Number(item.rate || 0),
-        "Payment Status": item.payment_status || "",
-        "Payment Date": item.paid_at || "",
         "Submission Date": item.created_at || "",
         Notes: item.notes || "",
       };
@@ -106,6 +109,28 @@ export default function Reports({
     downloadCSV("7arcmedia-campaign-budgets.csv", rows);
   };
 
+  const exportPayments = () => {
+    const rows = filteredOrders.map((order) => {
+      const page = pages.find((p) => p.id === order.page_id);
+      const amount =
+        Number(order.rate_per_video || 0) *
+        Number(order.expected_videos || 0);
+
+      return {
+        Campaign: order.name || "",
+        Editor: page?.username || "",
+        "PayPal Email": page?.paypal_email || "",
+        "Expected Videos": Number(order.expected_videos || 0),
+        "Rate Per Video": Number(order.rate_per_video || 0),
+        "Order Total": amount,
+        "Payment Status": order.payment_status || "unpaid",
+        "Payment Date": order.paid_at || "",
+      };
+    });
+
+    downloadCSV("7arcmedia-order-payments.csv", rows);
+  };
+
   // --------------------------------
   // PERFORMANCE CALCULATIONS
   // --------------------------------
@@ -127,21 +152,34 @@ export default function Reports({
     0
   );
 
-  const paidTotal = filteredSubmissions
-    .filter((item) => item.payment_status === "paid")
-    .reduce((sum, item) => sum + Number(item.rate || 0), 0);
-
-  const pendingTotal = filteredSubmissions
-    .filter((item) => item.payment_status === "pending")
-    .reduce((sum, item) => sum + Number(item.rate || 0), 0);
-
-  const unpaidTotal = filteredSubmissions
-    .filter((item) => item.payment_status === "unpaid")
-    .reduce((sum, item) => sum + Number(item.rate || 0), 0);
-
   const engagementRate = totalViews
     ? ((totalLikes / totalViews) * 100).toFixed(2)
     : "0.00";
+
+  // --------------------------------
+  // ORDER LEVEL PAYMENT CALCULATIONS
+  // --------------------------------
+
+  const filteredOrders = orders.filter((order) => {
+    const relevantDate =
+      order.payment_status === "paid"
+        ? order.paid_at
+        : order.created_at;
+
+    return isWithinPeriod(relevantDate);
+  });
+
+  const getOrderAmount = (order) =>
+    Number(order.rate_per_video || 0) *
+    Number(order.expected_videos || 0);
+
+  const paidTotal = filteredOrders
+    .filter((order) => order.payment_status === "paid")
+    .reduce((sum, order) => sum + getOrderAmount(order), 0);
+
+  const unpaidTotal = filteredOrders
+    .filter((order) => order.payment_status !== "paid")
+    .reduce((sum, order) => sum + getOrderAmount(order), 0);
 
   // --------------------------------
   // CAMPAIGN BUDGET CALCULATIONS
@@ -257,17 +295,17 @@ export default function Reports({
   // TOP PERFORMANCE RANKINGS
   // --------------------------------
 
-  const topCampaigns = [...orderPerformance].sort(
-    (a, b) => b[rankingBy] - a[rankingBy]
-  ).slice(0, 5);
+  const topCampaigns = [...orderPerformance]
+    .sort((a, b) => b[rankingBy] - a[rankingBy])
+    .slice(0, 5);
 
-  const topEditors = [...pagePerformance].sort(
-    (a, b) => b[rankingBy] - a[rankingBy]
-  ).slice(0, 5);
+  const topEditors = [...pagePerformance]
+    .sort((a, b) => b[rankingBy] - a[rankingBy])
+    .slice(0, 5);
 
-  const topSongs = [...songPerformance].sort(
-    (a, b) => b[rankingBy] - a[rankingBy]
-  ).slice(0, 5);
+  const topSongs = [...songPerformance]
+    .sort((a, b) => b[rankingBy] - a[rankingBy])
+    .slice(0, 5);
 
   const renderRanking = (title, rows) => (
     <div style={{ marginBottom: 28 }}>
@@ -375,6 +413,14 @@ export default function Reports({
           onClick={exportBudgets}
         >
           Export Campaign Budgets CSV
+        </button>
+
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={exportPayments}
+        >
+          Export Order Payments CSV
         </button>
       </div>
 
@@ -593,12 +639,12 @@ export default function Reports({
         )}
       </div>
 
-      {/* PAYMENT BREAKDOWN */}
+      {/* ORDER LEVEL PAYMENT BREAKDOWN */}
 
       <div className="section-heading">
         <div>
           <h2>Payment Breakdown</h2>
-          <p>Payment totals for the selected period</p>
+          <p>Order payment totals for the selected period</p>
         </div>
       </div>
 
@@ -606,11 +652,6 @@ export default function Reports({
         <div className="payment-box paid">
           <span>Paid</span>
           <strong>{money(paidTotal)}</strong>
-        </div>
-
-        <div className="payment-box pending">
-          <span>Pending</span>
-          <strong>{money(pendingTotal)}</strong>
         </div>
 
         <div className="payment-box unpaid">

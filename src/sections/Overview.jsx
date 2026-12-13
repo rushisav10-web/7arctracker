@@ -10,13 +10,12 @@ import {
   Wallet,
   Trophy,
   CreditCard,
-  Users,
   AlertTriangle,
   CheckCircle2,
   Clock,
 } from "lucide-react";
 
-import { Status, Empty } from "../components/Shared";
+import { Empty } from "../components/Shared";
 
 export default function Overview({
   orders,
@@ -57,6 +56,10 @@ export default function Overview({
         )
       : 0;
 
+  const getOrderAmount = (order) =>
+    Number(order.rate_per_video || 0) *
+    Number(order.expected_videos || 0);
+
   // CAMPAIGN BUDGET SUMMARY
 
   const totalBudget = orders.reduce(
@@ -71,8 +74,21 @@ export default function Overview({
       ? Math.min((Number(totalSpend || 0) / totalBudget) * 100, 100)
       : 0;
 
-  const outstandingPayments =
-    Number(pendingTotal || 0) + Number(unpaidTotal || 0);
+  // ORDER PAYMENT SUMMARY
+
+  const actualPaidTotal = orders
+    .filter((order) => order.payment_status === "paid")
+    .reduce((sum, order) => sum + getOrderAmount(order), 0);
+
+  const actualUnpaidTotal = orders
+    .filter((order) => order.payment_status !== "paid")
+    .reduce((sum, order) => sum + getOrderAmount(order), 0);
+
+  const outstandingPayments = actualUnpaidTotal;
+
+  const unpaidCount = orders.filter(
+    (order) => order.payment_status !== "paid"
+  ).length;
 
   // ALERT CALCULATIONS
 
@@ -110,8 +126,6 @@ export default function Overview({
       order.expected > order.submitted
   );
 
-  // CAMPAIGN DEADLINE ALERTS
-
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -148,20 +162,10 @@ export default function Overview({
 
   const completedCampaigns = campaignDetails.filter(
     (order) =>
-      order.status === "active" &&
+      order.payment_status === "paid" &&
       order.expected > 0 &&
       order.submitted >= order.expected
   );
-
-  const unpaidCount = submissions.filter(
-    (item) => item.payment_status === "unpaid"
-  ).length;
-
-  const pendingCount = submissions.filter(
-    (item) => item.payment_status === "pending"
-  ).length;
-
-  const hasOutstandingPayments = outstandingPayments > 0;
 
   // TOP PERFORMING CAMPAIGN
 
@@ -192,20 +196,17 @@ export default function Overview({
     (a, b) => b.views - a.views
   )[0];
 
-  // EDITOR PERFORMANCE
+  // EDITOR PERFORMANCE AND ORDER PAYMENTS
 
   const editorMap = new Map();
 
-  submissions.forEach((item) => {
-    const order = getOrder(item.order_id);
-
-    if (!order?.page_id) return;
-
+  orders.forEach((order) => {
     const page = getPage(order.page_id);
 
     if (!page) return;
 
     const editorId = page.id;
+    const amount = getOrderAmount(order);
 
     if (!editorMap.has(editorId)) {
       editorMap.set(editorId, {
@@ -215,30 +216,35 @@ export default function Overview({
         views: 0,
         likes: 0,
         paid: 0,
-        pending: 0,
-        unpaid: 0,
         outstanding: 0,
         totalAmount: 0,
       });
     }
 
     const editor = editorMap.get(editorId);
-    const rate = Number(item.rate || 0);
+
+    editor.totalAmount += amount;
+
+    if (order.payment_status === "paid") {
+      editor.paid += amount;
+    } else {
+      editor.outstanding += amount;
+    }
+  });
+
+  submissions.forEach((item) => {
+    const order = getOrder(item.order_id);
+    if (!order?.page_id) return;
+
+    const page = getPage(order.page_id);
+    if (!page) return;
+
+    const editor = editorMap.get(page.id);
+    if (!editor) return;
 
     editor.videos += 1;
     editor.views += Number(item.views || 0);
     editor.likes += Number(item.likes || 0);
-    editor.totalAmount += rate;
-
-    if (item.payment_status === "paid") {
-      editor.paid += rate;
-    } else if (item.payment_status === "pending") {
-      editor.pending += rate;
-      editor.outstanding += rate;
-    } else {
-      editor.unpaid += rate;
-      editor.outstanding += rate;
-    }
   });
 
   const topEditors = [...editorMap.values()]
@@ -247,10 +253,19 @@ export default function Overview({
 
   // RECENT ACTIVITY
 
-  const recent = submissions.slice(0, 6);
+  const recent = [...submissions]
+    .sort(
+      (a, b) =>
+        new Date(b.created_at || 0) -
+        new Date(a.created_at || 0)
+    )
+    .slice(0, 6);
 
-  const recentPayments = submissions
-    .filter((item) => item.paid_at)
+  const recentPayments = orders
+    .filter(
+      (order) =>
+        order.payment_status === "paid" && order.paid_at
+    )
     .sort(
       (a, b) =>
         new Date(b.paid_at) - new Date(a.paid_at)
@@ -365,7 +380,7 @@ export default function Overview({
     })),
   ];
 
-  if (hasOutstandingPayments) {
+  if (outstandingPayments > 0) {
     alerts.unshift({
       id: "outstanding-payments",
       type: "warning",
@@ -373,10 +388,8 @@ export default function Overview({
       description: `${money(
         outstandingPayments
       )} outstanding across ${number(
-        unpaidCount + pendingCount
-      )} submissions (${number(unpaidCount)} unpaid, ${number(
-        pendingCount
-      )} pending).`,
+        unpaidCount
+      )} unpaid orders.`,
       icon: CreditCard,
       action: "payments",
       button: "View payments",
@@ -430,12 +443,7 @@ export default function Overview({
           <p>Important campaign and payment updates</p>
         </div>
 
-        <span
-          style={{
-            fontSize: 12,
-            color: "#999",
-          }}
-        >
+        <span style={{ fontSize: 12, color: "#999" }}>
           {number(alerts.length)} alerts
         </span>
       </div>
@@ -653,10 +661,7 @@ export default function Overview({
         </button>
       </div>
 
-      <div
-        className="stats-grid"
-        style={{ marginBottom: 28 }}
-      >
+      <div className="stats-grid" style={{ marginBottom: 28 }}>
         <div className="stat-card">
           <div className="stat-icon">
             <Wallet size={19} />
@@ -782,7 +787,7 @@ export default function Overview({
       <div className="section-heading">
         <div>
           <h2>Payment overview</h2>
-          <p>Track your creator payments</p>
+          <p>Order level creator payments</p>
         </div>
 
         <button
@@ -796,17 +801,12 @@ export default function Overview({
       <div className="payment-summary">
         <div className="payment-box paid">
           <span>Paid</span>
-          <strong>{money(paidTotal)}</strong>
-        </div>
-
-        <div className="payment-box pending">
-          <span>Pending</span>
-          <strong>{money(pendingTotal)}</strong>
+          <strong>{money(actualPaidTotal)}</strong>
         </div>
 
         <div className="payment-box unpaid">
           <span>Unpaid</span>
-          <strong>{money(unpaidTotal)}</strong>
+          <strong>{money(actualUnpaidTotal)}</strong>
         </div>
       </div>
 
@@ -962,7 +962,7 @@ export default function Overview({
       <div className="section-heading">
         <div>
           <h2>Recent payment activity</h2>
-          <p>Latest payments marked as paid</p>
+          <p>Latest orders marked as paid</p>
         </div>
 
         <button
@@ -982,27 +982,23 @@ export default function Overview({
             <thead>
               <tr>
                 <th>Editor</th>
-                <th>Campaign</th>
+                <th>Order</th>
                 <th>Amount</th>
                 <th>Payment Date</th>
               </tr>
             </thead>
 
             <tbody>
-              {recentPayments.map((item) => {
-                const order = getOrder(item.order_id);
-                const page = order ? getPage(order.page_id) : null;
+              {recentPayments.map((order) => {
+                const page = getPage(order.page_id);
 
                 return (
-                  <tr key={item.id}>
+                  <tr key={order.id}>
                     <td>{page?.username || "Unknown editor"}</td>
-
-                    <td>{order?.name || "Deleted order"}</td>
-
-                    <td>{money(item.rate)}</td>
-
+                    <td>{order.name || "Unnamed order"}</td>
+                    <td>{money(getOrderAmount(order))}</td>
                     <td>
-                      {new Date(item.paid_at).toLocaleDateString()}
+                      {new Date(order.paid_at).toLocaleDateString()}
                     </td>
                   </tr>
                 );
@@ -1038,8 +1034,8 @@ export default function Overview({
                 <th>Video</th>
                 <th>Order</th>
                 <th>Views</th>
+                <th>Likes</th>
                 <th>Rate</th>
-                <th>Payment</th>
               </tr>
             </thead>
 
@@ -1065,12 +1061,8 @@ export default function Overview({
                   </td>
 
                   <td>{number(item.views)}</td>
-
+                  <td>{number(item.likes)}</td>
                   <td>{money(item.rate)}</td>
-
-                  <td>
-                    <Status value={item.payment_status} />
-                  </td>
                 </tr>
               ))}
             </tbody>

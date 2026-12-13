@@ -1,12 +1,21 @@
 
 import { useMemo, useState } from "react";
 import { Actions, Empty } from "../components/Shared";
+import {
+  Users,
+  ClipboardList,
+  Video,
+  Wallet,
+  Clock,
+  ExternalLink,
+  Mail,
+} from "lucide-react";
 
 export default function Pages({
-  pages,
-  orders,
-  submissions,
-  search,
+  pages = [],
+  orders = [],
+  submissions = [],
+  search = "",
   openModal,
   deleteRecord,
   money,
@@ -59,7 +68,7 @@ export default function Pages({
     });
   }, [pages, orders, submissions]);
 
-  const query = search.toLowerCase().trim();
+  const query = String(search).toLowerCase().trim();
 
   const filteredRows = editorStats.filter((item) =>
     [
@@ -104,124 +113,224 @@ export default function Pages({
     }
   });
 
+  const totalCampaigns = editorStats.reduce(
+    (sum, item) => sum + item.campaignCount,
+    0
+  );
+
+  const totalVideos = editorStats.reduce(
+    (sum, item) => sum + item.videoCount,
+    0
+  );
+
+  const totalPaid = editorStats.reduce(
+    (sum, item) => sum + item.paid,
+    0
+  );
+
+  const totalOutstanding = editorStats.reduce(
+    (sum, item) => sum + item.outstanding,
+    0
+  );
+
   return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 14,
-          flexWrap: "wrap",
-          marginBottom: 18,
-        }}
-      >
-        <div>
-          <strong>{number(rows.length)} Editors</strong>
-          <span style={{ color: "#999", marginLeft: 8 }}>
-            found
-          </span>
+    <div className="pages-page">
+      <div className="pages-overview-grid">
+        <div className="pages-stat-card">
+          <div className="pages-stat-icon purple">
+            <Users size={18} />
+          </div>
+          <div>
+            <span>Total editors</span>
+            <strong>{number(pages.length)}</strong>
+          </div>
         </div>
 
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{
-            padding: "10px 12px",
-            borderRadius: 8,
-            border: "1px solid var(--border-color, #30283f)",
-            background: "var(--card-bg, #151221)",
-            color: "inherit",
-            cursor: "pointer",
-          }}
-        >
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-          <option value="username">Username A to Z</option>
-          <option value="campaigns">Most campaigns</option>
-          <option value="videos">Most videos</option>
-          <option value="paid">Highest amount paid</option>
-          <option value="outstanding">Highest outstanding</option>
-        </select>
+        <div className="pages-stat-card">
+          <div className="pages-stat-icon blue">
+            <ClipboardList size={18} />
+          </div>
+          <div>
+            <span>Total campaigns</span>
+            <strong>{number(totalCampaigns)}</strong>
+          </div>
+        </div>
+
+        <div className="pages-stat-card">
+          <div className="pages-stat-icon green">
+            <Video size={18} />
+          </div>
+          <div>
+            <span>Videos submitted</span>
+            <strong>{number(totalVideos)}</strong>
+          </div>
+        </div>
+
+        <div className="pages-stat-card">
+          <div className="pages-stat-icon gold">
+            <Wallet size={18} />
+          </div>
+          <div>
+            <span>Total paid</span>
+            <strong>{money(totalPaid)}</strong>
+          </div>
+        </div>
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Page / Editor</th>
-              <th>Page link</th>
-              <th>PayPal email</th>
-              <th>Campaigns</th>
-              <th>Videos</th>
-              <th>Paid</th>
-              <th>Outstanding</th>
-              {isAdmin && <th>Actions</th>}
-            </tr>
-          </thead>
+      <div className="pages-payment-summary">
+        <div className="pages-payment-item">
+          <div className="pages-payment-icon paid">
+            <Wallet size={16} />
+          </div>
+          <div>
+            <span>Total paid to editors</span>
+            <strong className="paid-text">{money(totalPaid)}</strong>
+          </div>
+        </div>
 
-          <tbody>
-            {rows.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <strong>{item.username}</strong>
-                </td>
+        <div className="pages-payment-divider" />
 
-                <td>
-                  {item.page_url ? (
-                    <a
-                      href={item.page_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open page ↗
-                    </a>
-                  ) : (
-                    "—"
-                  )}
-                </td>
+        <div className="pages-payment-item">
+          <div className="pages-payment-icon pending">
+            <Clock size={16} />
+          </div>
+          <div>
+            <span>Outstanding payments</span>
+            <strong className="pending-text">
+              {money(totalOutstanding)}
+            </strong>
+          </div>
+        </div>
+      </div>
 
-                <td>{item.paypal_email || "—"}</td>
+      <div className="pages-toolbar">
+        <div>
+          <h3>Editors directory</h3>
+          <p>
+            Showing <strong>{number(rows.length)}</strong> of{" "}
+            {number(pages.length)} editors
+          </p>
+        </div>
 
-                <td>{number(item.campaignCount)}</td>
+        <label className="pages-sort-control">
+          <span>Sort by</span>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="username">Username A to Z</option>
+            <option value="campaigns">Most campaigns</option>
+            <option value="videos">Most videos</option>
+            <option value="paid">Highest amount paid</option>
+            <option value="outstanding">Highest outstanding</option>
+          </select>
+        </label>
+      </div>
 
-                <td>{number(item.videoCount)}</td>
-
-                <td>
-                  <span style={{ color: "#4ade80" }}>
-                    {money(item.paid)}
-                  </span>
-                </td>
-
-                <td>
-                  <span
-                    style={{
-                      color:
-                        item.outstanding > 0
-                          ? "#fbbf24"
-                          : "inherit",
-                    }}
-                  >
-                    {money(item.outstanding)}
-                  </span>
-                </td>
-
-                {isAdmin && (
-                  <td>
-                    <Actions
-                      edit={() => openModal("pages", item)}
-                      remove={() => deleteRecord("pages", item.id)}
-                    />
-                  </td>
-                )}
+      <div className="pages-table-panel">
+        <div className="table-wrap">
+          <table className="pages-table">
+            <thead>
+              <tr>
+                <th>Page / Editor</th>
+                <th>Page link</th>
+                <th>PayPal email</th>
+                <th>Campaigns</th>
+                <th>Videos</th>
+                <th>Paid</th>
+                <th>Outstanding</th>
+                {isAdmin && <th>Actions</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
 
-        {!rows.length && (
-          <Empty text="No pages found. Add your first page or editor." />
-        )}
+            <tbody>
+              {rows.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <div className="pages-editor-cell">
+                      <div className="pages-editor-avatar">
+                        {(item.username || "?").charAt(0).toUpperCase()}
+                      </div>
+                      <strong>{item.username || "Unnamed editor"}</strong>
+                    </div>
+                  </td>
+
+                  <td>
+                    {item.page_url ? (
+                      <a
+                        href={item.page_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="pages-link"
+                      >
+                        Open page
+                        <ExternalLink size={12} />
+                      </a>
+                    ) : (
+                      <span className="pages-muted">No link</span>
+                    )}
+                  </td>
+
+                  <td>
+                    {item.paypal_email ? (
+                      <span className="pages-email">
+                        <Mail size={13} />
+                        {item.paypal_email}
+                      </span>
+                    ) : (
+                      <span className="pages-muted">Not added</span>
+                    )}
+                  </td>
+
+                  <td>
+                    <span className="pages-number">
+                      {number(item.campaignCount)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span className="pages-number">
+                      {number(item.videoCount)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span className="pages-money paid-text">
+                      {money(item.paid)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span
+                      className={`pages-money ${
+                        item.outstanding > 0
+                          ? "pending-text"
+                          : "neutral-text"
+                      }`}
+                    >
+                      {money(item.outstanding)}
+                    </span>
+                  </td>
+
+                  {isAdmin && (
+                    <td>
+                      <Actions
+                        edit={() => openModal("pages", item)}
+                        remove={() => deleteRecord("pages", item.id)}
+                      />
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {!rows.length && (
+            <Empty text="No pages found. Add your first page or editor." />
+          )}
+        </div>
       </div>
     </div>
   );

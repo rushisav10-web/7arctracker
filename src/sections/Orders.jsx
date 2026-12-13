@@ -7,12 +7,22 @@ import {
   Clock,
   AlertTriangle,
   CheckCircle2,
+  Plus,
+  Music2,
+  Video,
+  Wallet,
+  Eye,
+  Heart,
+  TrendingUp,
+  CalendarDays,
+  Filter,
+  RotateCcw,
 } from "lucide-react";
 
 export default function Orders({
-  orders,
-  submissions,
-  search,
+  orders = [],
+  submissions = [],
+  search = "",
   getSong,
   getPage,
   openModal,
@@ -21,6 +31,13 @@ export default function Orders({
   isAdmin = false,
   isManager = false,
   updateOrderPayment,
+  orderSongs = [],
+  songs = [],
+  getOrderSongs,
+  getSongSubmissionCount,
+  getSongRemaining,
+  getOrderRemaining,
+  getOrderStage,
 }) {
   const [selectedBrief, setSelectedBrief] = useState(null);
   const [stageFilter, setStageFilter] = useState("all");
@@ -28,7 +45,7 @@ export default function Orders({
   const [pageFilter, setPageFilter] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
 
-  const query = search.toLowerCase().trim();
+  const query = String(search).toLowerCase().trim();
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -44,61 +61,160 @@ export default function Orders({
     return parsed ? parsed.toLocaleDateString() : "—";
   };
 
-  const songs = [
-    ...new Map(
-      orders
-        .map((item) => getSong(item.song_id))
-        .filter(Boolean)
-        .map((song) => [song.id, song])
-    ).values(),
-  ];
+  const getAllocations = (order) => {
+    if (typeof getOrderSongs === "function") {
+      const result = getOrderSongs(order.id);
+      if (result?.length) return result;
+    }
 
-  const pages = [
-    ...new Map(
-      orders
-        .map((item) => getPage(item.page_id))
-        .filter(Boolean)
-        .map((page) => [page.id, page])
-    ).values(),
-  ];
+    const stored = orderSongs.filter(
+      (allocation) => allocation.order_id === order.id
+    );
+
+    if (stored.length) return stored;
+
+    if (order.song_id) {
+      return [{
+        order_id: order.id,
+        song_id: order.song_id,
+        expected_videos: Number(order.expected_videos || 0),
+      }];
+    }
+
+    return [];
+  };
+
+  const getAllocationSubmitted = (order, allocation, allocations) => {
+    if (typeof getSongSubmissionCount === "function") {
+      return Number(
+        getSongSubmissionCount(order.id, allocation.song_id) || 0
+      );
+    }
+
+    return submissions.filter((submission) => {
+      if (submission.order_id !== order.id) return false;
+
+      if (submission.song_id) {
+        return submission.song_id === allocation.song_id;
+      }
+
+      return allocations.length === 1;
+    }).length;
+  };
+
+  const getAllocationRemaining = (order, allocation, allocations) => {
+    if (typeof getSongRemaining === "function") {
+      return Number(
+        getSongRemaining(order.id, allocation.song_id) || 0
+      );
+    }
+
+    return Math.max(
+      Number(allocation.expected_videos || 0) -
+      getAllocationSubmitted(order, allocation, allocations),
+      0
+    );
+  };
+
+  const allSongs = useMemo(() => {
+    const source = songs.length
+      ? songs
+      : orders.flatMap((order) =>
+          getAllocations(order)
+            .map((allocation) => getSong(allocation.song_id))
+            .filter(Boolean)
+        );
+
+    return [
+      ...new Map(
+        source.filter(Boolean).map((song) => [song.id, song])
+      ).values(),
+    ];
+  }, [songs, orders, orderSongs]);
+
+  const pages = useMemo(() => {
+    return [
+      ...new Map(
+        orders
+          .map((order) => getPage(order.page_id))
+          .filter(Boolean)
+          .map((page) => [page.id, page])
+      ).values(),
+    ];
+  }, [orders]);
 
   const campaignRows = useMemo(() => {
-    return orders.map((item) => {
+    return orders.map((order) => {
       const campaignSubmissions = submissions.filter(
-        (sub) => sub.order_id === item.id
+        (submission) => submission.order_id === order.id
+      );
+
+      const rawAllocations = getAllocations(order);
+
+      const allocations = rawAllocations.map((allocation) => {
+        const song = getSong(allocation.song_id);
+        const expected = Number(allocation.expected_videos || 0);
+        const submitted = getAllocationSubmitted(
+          order,
+          allocation,
+          rawAllocations
+        );
+        const remaining = getAllocationRemaining(
+          order,
+          allocation,
+          rawAllocations
+        );
+
+        return {
+          ...allocation,
+          song,
+          expected,
+          submitted,
+          remaining,
+        };
+      });
+
+      const expected = allocations.reduce(
+        (sum, allocation) => sum + allocation.expected,
+        0
       );
 
       const submitted = campaignSubmissions.length;
-      const expected = Number(item.expected_videos || 0);
-      const remaining = Math.max(expected - submitted, 0);
 
-      const progress =
-        expected > 0
-          ? Math.min(Math.round((submitted / expected) * 100), 100)
-          : 0;
+      const remaining =
+        typeof getOrderRemaining === "function"
+          ? Number(getOrderRemaining(order.id) || 0)
+          : allocations.reduce(
+              (sum, allocation) => sum + allocation.remaining,
+              0
+            );
 
-      const rate = Number(item.rate_per_video || 0);
+      const progress = expected > 0
+        ? Math.min(Math.round((submitted / expected) * 100), 100)
+        : 0;
+
+      const rate = Number(order.rate_per_video || 0);
       const orderTotal = rate * expected;
-
-      const budget = Number(item.budget || 0);
+      const budget = Number(order.budget || 0);
 
       const spent = campaignSubmissions.reduce(
-        (sum, sub) => sum + Number(sub.rate ?? rate),
+        (sum, submission) =>
+          sum + Number(submission.rate ?? rate),
         0
       );
 
       const budgetRemaining = budget - spent;
-
-      const budgetProgress =
-        budget > 0 ? Math.min((spent / budget) * 100, 100) : 0;
+      const budgetProgress = budget > 0
+        ? Math.min((spent / budget) * 100, 100)
+        : 0;
 
       const totalViews = campaignSubmissions.reduce(
-        (sum, sub) => sum + Number(sub.views || 0),
+        (sum, submission) => sum + Number(submission.views || 0),
         0
       );
 
       const totalLikes = campaignSubmissions.reduce(
-        (sum, sub) => sum + Number(sub.likes || 0),
+        (sum, submission) => sum + Number(submission.likes || 0),
         0
       );
 
@@ -110,7 +226,7 @@ export default function Orders({
         ? Number(((totalLikes / totalViews) * 100).toFixed(2))
         : 0;
 
-      const validDueDate = getDueDate(item.due_date);
+      const validDueDate = getDueDate(order.due_date);
 
       const daysRemaining = validDueDate
         ? Math.round(
@@ -132,17 +248,21 @@ export default function Orders({
         deadlineStatus = "completed";
       }
 
-      let stage = "unpaid";
+      let stage;
 
-      if (item.payment_status === "paid") {
-        stage =
-          expected > 0 && remaining === 0
+      if (typeof getOrderStage === "function") {
+        stage = getOrderStage(order.id);
+      } else {
+        stage = order.payment_status === "paid"
+          ? expected > 0 && remaining === 0
             ? "completed"
-            : "pending";
+            : "pending"
+          : "unpaid";
       }
 
       return {
-        ...item,
+        ...order,
+        allocations,
         submitted,
         expected,
         remaining,
@@ -164,7 +284,16 @@ export default function Orders({
         stage,
       };
     });
-  }, [orders, submissions]);
+  }, [
+    orders,
+    submissions,
+    orderSongs,
+    getOrderSongs,
+    getSongSubmissionCount,
+    getSongRemaining,
+    getOrderRemaining,
+    getOrderStage,
+  ]);
 
   const stageCounts = {
     unpaid: campaignRows.filter((item) => item.stage === "unpaid").length,
@@ -172,9 +301,27 @@ export default function Orders({
     completed: campaignRows.filter((item) => item.stage === "completed").length,
   };
 
+  const totalViews = campaignRows.reduce(
+    (sum, item) => sum + item.totalViews,
+    0
+  );
+
+  const totalVideos = campaignRows.reduce(
+    (sum, item) => sum + item.submitted,
+    0
+  );
+
+  const totalSpend = campaignRows.reduce(
+    (sum, item) => sum + item.spent,
+    0
+  );
+
   let rows = campaignRows.filter((item) => {
-    const song = getSong(item.song_id);
     const page = getPage(item.page_id);
+
+    const songNames = item.allocations
+      .map((allocation) => allocation.song?.name || "")
+      .join(" ");
 
     const matchesSearch = [
       item.name,
@@ -186,7 +333,7 @@ export default function Orders({
       item.totalLikes,
       item.due_date,
       item.orderTotal,
-      song?.name,
+      songNames,
       page?.username,
       page?.paypal_email,
     ].some((field) =>
@@ -197,7 +344,10 @@ export default function Orders({
       stageFilter === "all" || item.stage === stageFilter;
 
     const matchesSong =
-      songFilter === "all" || item.song_id === songFilter;
+      songFilter === "all" ||
+      item.allocations.some(
+        (allocation) => allocation.song_id === songFilter
+      );
 
     const matchesPage =
       pageFilter === "all" || item.page_id === pageFilter;
@@ -246,68 +396,6 @@ export default function Orders({
     setSortBy("newest");
   };
 
-  const selectStyle = {
-    minWidth: 155,
-    maxWidth: "100%",
-  };
-
-  const renderDeadline = (item) => {
-    if (!item.validDueDate) {
-      return <span style={{ color: "#898194" }}>No due date</span>;
-    }
-
-    const dateText = formatDueDate(item.due_date);
-
-    if (item.deadlineStatus === "overdue") {
-      return (
-        <div style={{ minWidth: 115 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#ff7777", fontWeight: 600, fontSize: 12 }}>
-            <AlertTriangle size={13} />
-            Overdue
-          </div>
-          <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
-          <div style={{ color: "#ff7777", fontSize: 10, marginTop: 3 }}>
-            {Math.abs(item.daysRemaining)} days late
-          </div>
-        </div>
-      );
-    }
-
-    if (item.deadlineStatus === "upcoming") {
-      return (
-        <div style={{ minWidth: 115 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#e9bc68", fontWeight: 600, fontSize: 12 }}>
-            <Clock size={13} />
-            {item.daysRemaining === 0 ? "Due today" : `${item.daysRemaining} days left`}
-          </div>
-          <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
-        </div>
-      );
-    }
-
-    if (item.deadlineStatus === "completed") {
-      return (
-        <div style={{ minWidth: 115 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#65d6a0", fontWeight: 600, fontSize: 12 }}>
-            <CheckCircle2 size={13} />
-            Completed
-          </div>
-          <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
-        </div>
-      );
-    }
-
-    return (
-      <div style={{ minWidth: 115 }}>
-        <div style={{ color: "#65d6a0", fontWeight: 600, fontSize: 12 }}>On track</div>
-        <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>{dateText}</div>
-        <div style={{ color: "#898194", fontSize: 10, marginTop: 3 }}>
-          {item.daysRemaining} days left
-        </div>
-      </div>
-    );
-  };
-
   const stageLabel = {
     unpaid: "Unpaid",
     pending: "Pending",
@@ -315,271 +403,511 @@ export default function Orders({
   };
 
   const stageColor = {
-    unpaid: "#f0b75e",
-    pending: "#a78bfa",
-    completed: "#65d6a0",
+    unpaid: "gold",
+    pending: "purple",
+    completed: "green",
   };
 
+  const renderDeadline = (item) => {
+    if (!item.validDueDate) {
+      return <span className="order-muted">No due date</span>;
+    }
+
+    const dateText = formatDueDate(item.due_date);
+
+    if (item.deadlineStatus === "overdue") {
+      return (
+        <div className="order-deadline overdue">
+          <div>
+            <AlertTriangle size={13} />
+            Overdue
+          </div>
+          <span>{dateText}</span>
+          <small>{Math.abs(item.daysRemaining)} days late</small>
+        </div>
+      );
+    }
+
+    if (item.deadlineStatus === "upcoming") {
+      return (
+        <div className="order-deadline upcoming">
+          <div>
+            <Clock size={13} />
+            {item.daysRemaining === 0
+              ? "Due today"
+              : `${item.daysRemaining} days left`}
+          </div>
+          <span>{dateText}</span>
+        </div>
+      );
+    }
+
+    if (item.deadlineStatus === "completed") {
+      return (
+        <div className="order-deadline completed">
+          <div>
+            <CheckCircle2 size={13} />
+            Completed
+          </div>
+          <span>{dateText}</span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="order-deadline on-track">
+        <div>On track</div>
+        <span>{dateText}</span>
+        <small>{item.daysRemaining} days left</small>
+      </div>
+    );
+  };
+
+  const addVideo = (item) => {
+    const nextAllocation = item.allocations.find(
+      (allocation) => allocation.remaining > 0
+    );
+
+    if (!nextAllocation) return;
+
+    openModal("submissions", {
+      order_id: item.id,
+      song_id: nextAllocation.song_id,
+    });
+  };
+
+  const hasFilters =
+    stageFilter !== "all" ||
+    songFilter !== "all" ||
+    pageFilter !== "all" ||
+    sortBy !== "newest";
+
   return (
-    <>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
+    <div className="orders-page">
+      <div className="orders-overview-strip">
+        <div className="orders-overview-item">
+          <div className="orders-overview-icon purple">
+            <Music2 size={18} />
+          </div>
+          <div>
+            <span>Total orders</span>
+            <strong>{orders.length}</strong>
+          </div>
+        </div>
+
+        <div className="orders-overview-item">
+          <div className="orders-overview-icon blue">
+            <Video size={18} />
+          </div>
+          <div>
+            <span>Videos submitted</span>
+            <strong>{totalVideos.toLocaleString("en-US")}</strong>
+          </div>
+        </div>
+
+        <div className="orders-overview-item">
+          <div className="orders-overview-icon green">
+            <Eye size={18} />
+          </div>
+          <div>
+            <span>Total views</span>
+            <strong>{totalViews.toLocaleString("en-US")}</strong>
+          </div>
+        </div>
+
+        <div className="orders-overview-item">
+          <div className="orders-overview-icon gold">
+            <Wallet size={18} />
+          </div>
+          <div>
+            <span>Total spending</span>
+            <strong>{money(totalSpend)}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="order-stage-grid">
         {["unpaid", "pending", "completed"].map((stage) => (
           <button
             key={stage}
             type="button"
-            onClick={() => setStageFilter(stageFilter === stage ? "all" : stage)}
-            style={{
-              textAlign: "left",
-              padding: 16,
-              borderRadius: 10,
-              border: `1px solid ${stageFilter === stage ? stageColor[stage] : "#30283f"}`,
-              background: "#151221",
-              color: "#fff",
-              cursor: "pointer",
-            }}
+            onClick={() =>
+              setStageFilter(stageFilter === stage ? "all" : stage)
+            }
+            className={`order-stage-card ${stage} ${
+              stageFilter === stage ? "selected" : ""
+            }`}
           >
-            <div style={{ color: "#aaa", fontSize: 12 }}>{stageLabel[stage]} Orders</div>
-            <div style={{ fontSize: 25, fontWeight: 700, marginTop: 5 }}>
-              {stageCounts[stage]}
+            <div className="order-stage-top">
+              <span>{stageLabel[stage]} orders</span>
+              <span className={`order-stage-dot ${stage}`} />
             </div>
+
+            <strong>{stageCounts[stage]}</strong>
+
+            <span className="order-stage-footer">
+              {stageFilter === stage ? "Showing this stage" : "Click to filter"}
+            </span>
           </button>
         ))}
       </div>
 
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 18 }}>
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} style={selectStyle}>
-          <option value="all">All Order Stages</option>
-          <option value="unpaid">Unpaid</option>
-          <option value="pending">Pending</option>
-          <option value="completed">Completed</option>
-        </select>
+      <div className="orders-filter-panel">
+        <div className="orders-filter-heading">
+          <div>
+            <Filter size={16} />
+            <strong>Filters & sorting</strong>
+          </div>
 
-        <select value={songFilter} onChange={(e) => setSongFilter(e.target.value)} style={selectStyle}>
-          <option value="all">All Songs</option>
-          {songs.map((song) => (
-            <option key={song.id} value={song.id}>{song.name}</option>
-          ))}
-        </select>
+          {hasFilters && (
+            <button
+              type="button"
+              className="orders-reset-button"
+              onClick={resetFilters}
+            >
+              <RotateCcw size={13} />
+              Reset
+            </button>
+          )}
+        </div>
 
-        <select value={pageFilter} onChange={(e) => setPageFilter(e.target.value)} style={selectStyle}>
-          <option value="all">All Editors</option>
-          {pages.map((page) => (
-            <option key={page.id} value={page.id}>{page.username}</option>
-          ))}
-        </select>
+        <div className="orders-filter-grid">
+          <label className="orders-filter-field">
+            <span>Order stage</span>
+            <select
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
+            >
+              <option value="all">All stages</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="pending">Pending</option>
+              <option value="completed">Completed</option>
+            </select>
+          </label>
 
-        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={selectStyle}>
-          <option value="newest">Newest First</option>
-          <option value="oldest">Oldest First</option>
-          <option value="dueDate">Earliest Due Date</option>
-          <option value="budget">Highest Budget</option>
-          <option value="spent">Highest Spending</option>
-          <option value="progress">Highest Progress</option>
-          <option value="views">Highest Views</option>
-          <option value="likes">Highest Likes</option>
-          <option value="averageViews">Highest Average Views</option>
-          <option value="engagement">Highest Engagement</option>
-        </select>
+          <label className="orders-filter-field">
+            <span>Song</span>
+            <select
+              value={songFilter}
+              onChange={(e) => setSongFilter(e.target.value)}
+            >
+              <option value="all">All songs</option>
+              {allSongs.map((song) => (
+                <option key={song.id} value={song.id}>
+                  {song.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <button type="button" className="secondary-button" onClick={resetFilters}>
-          Reset Filters
-        </button>
+          <label className="orders-filter-field">
+            <span>Editor</span>
+            <select
+              value={pageFilter}
+              onChange={(e) => setPageFilter(e.target.value)}
+            >
+              <option value="all">All editors</option>
+              {pages.map((page) => (
+                <option key={page.id} value={page.id}>
+                  {page.username}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="orders-filter-field">
+            <span>Sort by</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="dueDate">Earliest due date</option>
+              <option value="budget">Highest budget</option>
+              <option value="spent">Highest spending</option>
+              <option value="progress">Highest progress</option>
+              <option value="views">Highest views</option>
+              <option value="likes">Highest likes</option>
+              <option value="averageViews">Highest average views</option>
+              <option value="engagement">Highest engagement</option>
+            </select>
+          </label>
+        </div>
       </div>
 
-      <div style={{ color: "#898194", fontSize: 13, marginBottom: 12 }}>
-        Showing {rows.length} of {orders.length} orders
+      <div className="orders-results-heading">
+        <div>
+          <h3>Campaign orders</h3>
+          <p>
+            Showing <strong>{rows.length}</strong> of {orders.length} orders
+          </p>
+        </div>
+
+        <span className="orders-results-count">
+          {rows.length} results
+        </span>
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Order / Editor</th>
-              <th>Song</th>
-              <th>Progress</th>
-              <th>Rate / Video</th>
-              <th>Order Total</th>
-              <th>Budget</th>
-              <th>Spent</th>
-              <th>Remaining</th>
-              <th>Views</th>
-              <th>Likes</th>
-              <th>Avg. Views</th>
-              <th>Engagement</th>
-              <th>Due Date</th>
-              <th>Payment</th>
-              <th>Stage</th>
-              <th>Brief</th>
-              {isAdmin && <th>Actions</th>}
-            </tr>
-          </thead>
+      <div className="orders-table-panel">
+        <div className="table-wrap">
+          <table className="orders-table">
+            <thead>
+              <tr>
+                <th>Order / Editor</th>
+                <th>Songs & targets</th>
+                <th>Progress</th>
+                <th>Rate / video</th>
+                <th>Order total</th>
+                <th>Budget</th>
+                <th>Spent</th>
+                <th>Remaining</th>
+                <th>Views</th>
+                <th>Likes</th>
+                <th>Avg. views</th>
+                <th>Engagement</th>
+                <th>Due date</th>
+                <th>Payment</th>
+                <th>Stage</th>
+                <th>Videos</th>
+                <th>Brief</th>
+                {isAdmin && <th>Actions</th>}
+              </tr>
+            </thead>
 
-          <tbody>
-            {rows.map((item) => {
-              const page = getPage(item.page_id);
-              const canMarkPaid =
-                (isAdmin || isManager) &&
-                item.payment_status !== "paid" &&
-                item.expected > 0 &&
-                typeof updateOrderPayment === "function";
+            <tbody>
+              {rows.map((item) => {
+                const page = getPage(item.page_id);
 
-              return (
-                <tr key={item.id}>
-                  <td>
-                    <strong>{item.name}</strong>
-                    <div style={{ color: "#aaa", fontSize: 11, marginTop: 5 }}>
-                      {page?.username || "—"}
-                    </div>
-                    {page?.paypal_email && (
-                      <div style={{ color: "#898194", fontSize: 10, marginTop: 3 }}>
-                        {page.paypal_email}
-                      </div>
-                    )}
-                  </td>
+                const canMarkPaid =
+                  (isAdmin || isManager) &&
+                  item.payment_status !== "paid" &&
+                  item.expected > 0 &&
+                  typeof updateOrderPayment === "function";
 
-                  <td>{getSong(item.song_id)?.name || "—"}</td>
+                const canAddVideo =
+                  (isAdmin || isManager) &&
+                  item.stage === "pending" &&
+                  item.remaining > 0;
 
-                  <td>
-                    <div style={{ minWidth: 125 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 7, fontSize: 11 }}>
-                        <strong>{item.submitted} / {item.expected}</strong>
-                        <span style={{ color: "#b99aff" }}>{item.progress}%</span>
-                      </div>
-                      <div style={{ height: 6, width: "100%", background: "#30283c", borderRadius: 20, overflow: "hidden" }}>
-                        <div style={{ height: "100%", width: `${item.progress}%`, background: "#9b6be8", borderRadius: 20 }} />
-                      </div>
-                      <div style={{ marginTop: 6, color: "#898194", fontSize: 10 }}>
-                        {item.remaining === 0 && item.expected > 0
-                          ? "Target reached"
-                          : `${item.remaining} remaining`}
-                      </div>
-                    </div>
-                  </td>
-
-                  <td>{money(item.rate_per_video)}</td>
-                  <td><strong>{money(item.orderTotal)}</strong></td>
-                  <td>{money(item.budget)}</td>
-                  <td>{money(item.spent)}</td>
-
-                  <td>
-                    <span style={{ color: item.overBudget ? "#ff7777" : "#b99aff", fontWeight: 600 }}>
-                      {money(item.budgetRemaining)}
-                    </span>
-                    {item.overBudget && (
-                      <div style={{ color: "#ff7777", fontSize: 10, marginTop: 4 }}>Over budget</div>
-                    )}
-                  </td>
-
-                  <td>{item.totalViews.toLocaleString("en-US")}</td>
-                  <td>{item.totalLikes.toLocaleString("en-US")}</td>
-                  <td>{item.averageViews.toLocaleString("en-US")}</td>
-                  <td><span style={{ color: "#b99aff", fontWeight: 600 }}>{item.engagement}%</span></td>
-
-                  <td>{renderDeadline(item)}</td>
-
-                  <td>
-                    <div style={{ color: item.payment_status === "paid" ? "#65d6a0" : "#f0b75e", fontWeight: 600, fontSize: 12 }}>
-                      {item.payment_status === "paid" ? "Paid" : "Unpaid"}
-                    </div>
-                    {canMarkPaid && (
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        style={{ marginTop: 7, fontSize: 11, padding: "6px 9px" }}
-                        onClick={() => updateOrderPayment(item.id)}
-                      >
-                        Mark as paid
-                      </button>
-                    )}
-                  </td>
-
-                  <td>
-                    <span style={{ color: stageColor[item.stage], fontWeight: 700, fontSize: 12 }}>
-                      {stageLabel[item.stage]}
-                    </span>
-                  </td>
-
-                  <td>
-                    {item.brief ? (
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={() => setSelectedBrief(item)}
-                        style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
-                      >
-                        <FileText size={14} />
-                        View Brief
-                      </button>
-                    ) : (
-                      <span style={{ color: "#898194" }}>No brief</span>
-                    )}
-                  </td>
-
-                  {isAdmin && (
+                return (
+                  <tr key={item.id}>
                     <td>
-                      <Actions
-                        edit={() => openModal("orders", item)}
-                        remove={() => deleteRecord("orders", item.id)}
-                      />
+                      <div className="order-name-cell">
+                        <strong>{item.name}</strong>
+                        <span>{page?.username || "No editor"}</span>
+                        {page?.paypal_email && (
+                          <small>{page.paypal_email}</small>
+                        )}
+                      </div>
                     </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
 
-        {!rows.length && (
-          <Empty text="No orders found. Try changing your filters or create your first order." />
-        )}
+                    <td>
+                      <div className="order-song-list">
+                        {item.allocations.map((allocation) => (
+                          <div
+                            key={allocation.song_id}
+                            className="order-song-item"
+                          >
+                            <strong>
+                              {allocation.song?.name || "Unknown song"}
+                            </strong>
+                            <span>
+                              {allocation.submitted} / {allocation.expected}
+                              <em>
+                                {allocation.remaining} left
+                              </em>
+                            </span>
+                          </div>
+                        ))}
+
+                        {!item.allocations.length && (
+                          <span className="order-muted">
+                            No songs assigned
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td>
+                      <div className="order-progress-cell">
+                        <div className="order-progress-label">
+                          <strong>
+                            {item.submitted} / {item.expected}
+                          </strong>
+                          <span>{item.progress}%</span>
+                        </div>
+
+                        <div className="order-progress-track">
+                          <div
+                            className="order-progress-fill"
+                            style={{ width: `${item.progress}%` }}
+                          />
+                        </div>
+
+                        <small>
+                          {item.remaining === 0 && item.expected > 0
+                            ? "Target reached"
+                            : `${item.remaining} remaining`}
+                        </small>
+                      </div>
+                    </td>
+
+                    <td>{money(item.rate)}</td>
+                    <td>
+                      <strong className="order-money">
+                        {money(item.orderTotal)}
+                      </strong>
+                    </td>
+                    <td>{money(item.budget)}</td>
+                    <td>{money(item.spent)}</td>
+
+                    <td>
+                      <span className={item.overBudget ? "order-danger" : "order-purple"}>
+                        {money(item.budgetRemaining)}
+                      </span>
+                      {item.overBudget && (
+                        <small className="order-overbudget">
+                          Over budget
+                        </small>
+                      )}
+                    </td>
+
+                    <td>{item.totalViews.toLocaleString("en-US")}</td>
+                    <td>{item.totalLikes.toLocaleString("en-US")}</td>
+                    <td>{item.averageViews.toLocaleString("en-US")}</td>
+
+                    <td>
+                      <span className="order-purple">
+                        {item.engagement}%
+                      </span>
+                    </td>
+
+                    <td>{renderDeadline(item)}</td>
+
+                    <td>
+                      <div className="order-payment-cell">
+                        <span
+                          className={`order-payment-pill ${
+                            item.payment_status === "paid" ? "paid" : "unpaid"
+                          }`}
+                        >
+                          {item.payment_status === "paid" ? "Paid" : "Unpaid"}
+                        </span>
+
+                        {canMarkPaid && (
+                          <button
+                            type="button"
+                            className="order-pay-button"
+                            onClick={() => updateOrderPayment(item.id)}
+                          >
+                            Mark as paid
+                          </button>
+                        )}
+                      </div>
+                    </td>
+
+                    <td>
+                      <span className={`order-stage-pill ${stageColor[item.stage] || "purple"}`}>
+                        <span />
+                        {stageLabel[item.stage] || "—"}
+                      </span>
+                    </td>
+
+                    <td>
+                      {canAddVideo ? (
+                        <button
+                          type="button"
+                          className="order-add-video-button"
+                          onClick={() => addVideo(item)}
+                        >
+                          <Plus size={14} />
+                          Add video
+                        </button>
+                      ) : (
+                        <span className="order-muted">
+                          {item.stage === "completed" ? "All submitted" : "—"}
+                        </span>
+                      )}
+                    </td>
+
+                    <td>
+                      {item.brief ? (
+                        <button
+                          type="button"
+                          className="order-brief-button"
+                          onClick={() => setSelectedBrief(item)}
+                        >
+                          <FileText size={14} />
+                          View brief
+                        </button>
+                      ) : (
+                        <span className="order-muted">No brief</span>
+                      )}
+                    </td>
+
+                    {isAdmin && (
+                      <td>
+                        <Actions
+                          edit={() => openModal("orders", item)}
+                          remove={() => deleteRecord("orders", item.id)}
+                        />
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {!rows.length && (
+            <Empty text="No orders found. Try changing your filters or create your first order." />
+          )}
+        </div>
       </div>
 
       {selectedBrief && (
         <div
           className="modal-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && setSelectedBrief(null)}
+          onMouseDown={(e) =>
+            e.target === e.currentTarget && setSelectedBrief(null)
+          }
         >
-          <div className="modal-card">
-            <div className="modal-heading">
+          <div className="modal-card premium-modal">
+            <div className="modal-heading premium-modal-heading">
               <div>
+                <div className="modal-eyebrow">CAMPAIGN DETAILS</div>
                 <h2>{selectedBrief.name}</h2>
-                <p>Campaign Brief & Instructions</p>
+                <p>Campaign brief & instructions</p>
               </div>
-              <button type="button" className="icon-button" onClick={() => setSelectedBrief(null)}>
+
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setSelectedBrief(null)}
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <div style={{
-              padding: 16,
-              background: "#0d0b15",
-              border: "1px solid #30283c",
-              borderRadius: 10,
-              color: "#e5e0ed",
-              lineHeight: 1.7,
-              whiteSpace: "pre-wrap",
-              overflowWrap: "anywhere",
-              maxHeight: "55vh",
-              overflowY: "auto",
-            }}>
-              {selectedBrief.brief}
+            <div className="premium-modal-body">
+              <div className="order-brief-content">
+                {selectedBrief.brief}
+              </div>
             </div>
 
-            <div className="modal-footer">
-              <button type="button" className="primary-button" onClick={() => setSelectedBrief(null)}>
+            <div className="modal-footer premium-modal-footer">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => setSelectedBrief(null)}
+              >
                 Close
               </button>
             </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

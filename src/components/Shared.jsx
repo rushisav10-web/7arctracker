@@ -14,7 +14,7 @@ export function Field({
       <span>{label}</span>
       <input
         type={type}
-        value={value}
+        value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
         required={required}
         placeholder={placeholder || ""}
@@ -28,18 +28,19 @@ export function SelectField({
   label,
   value,
   onChange,
-  options,
+  options = [],
   required,
 }) {
   return (
     <label className="form-field">
       <span>{label}</span>
       <select
-        value={value}
+        value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
         required={required}
       >
         <option value="">Select {label.toLowerCase()}</option>
+
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -53,20 +54,37 @@ export function SelectField({
 export function Actions({ edit, remove }) {
   return (
     <div className="row-actions">
-      <button type="button" title="Edit" onClick={edit}>
-        <Pencil size={16} />
+      <button
+        type="button"
+        className="row-action-edit"
+        title="Edit"
+        aria-label="Edit"
+        onClick={edit}
+      >
+        <Pencil size={15} />
       </button>
-      <button type="button" title="Delete" onClick={remove}>
-        <Trash2 size={16} />
+
+      <button
+        type="button"
+        className="row-action-delete"
+        title="Delete"
+        aria-label="Delete"
+        onClick={remove}
+      >
+        <Trash2 size={15} />
       </button>
     </div>
   );
 }
 
 export function Status({ value }) {
+  const status = String(value || "unknown")
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+
   return (
-    <span className={`status-pill ${String(value).toLowerCase()}`}>
-      {value}
+    <span className={`status-pill ${status}`}>
+      {value || "Unknown"}
     </span>
   );
 }
@@ -74,7 +92,10 @@ export function Status({ value }) {
 export function Empty({ text }) {
   return (
     <div className="empty-state">
-      <Activity size={24} />
+      <div className="empty-state-icon">
+        <Activity size={23} />
+      </div>
+
       <p>{text}</p>
     </div>
   );
@@ -83,12 +104,12 @@ export function Empty({ text }) {
 export function PerformanceTable({
   title,
   description,
-  rows,
+  rows = [],
   money,
   number,
 }) {
   return (
-    <div style={{ marginTop: 28 }}>
+    <div className="performance-section">
       <div className="section-heading">
         <div>
           <h2>{title}</h2>
@@ -97,7 +118,7 @@ export function PerformanceTable({
       </div>
 
       {rows.length ? (
-        <div className="table-wrap">
+        <div className="table-wrap performance-table">
           <table>
             <thead>
               <tr>
@@ -111,13 +132,22 @@ export function PerformanceTable({
             </thead>
 
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.name}>
-                  <td><strong>{row.name}</strong></td>
+              {rows.map((row, index) => (
+                <tr key={row.id || row.name || index}>
+                  <td>
+                    <strong className="performance-name">
+                      {row.name}
+                    </strong>
+                  </td>
+
                   <td>{number(row.videos)}</td>
+
                   <td>{number(row.views)}</td>
+
                   <td>{number(row.likes)}</td>
+
                   <td>{money(row.spend)}</td>
+
                   <td>
                     {number(
                       row.videos

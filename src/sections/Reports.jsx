@@ -1,6 +1,17 @@
 
 import { useState } from "react";
 import { PerformanceTable } from "../components/Shared";
+import {
+  Download,
+  Eye,
+  Heart,
+  Video,
+  Wallet,
+  TrendingUp,
+  AlertTriangle,
+  Trophy,
+  BarChart3,
+} from "lucide-react";
 
 export default function Reports({
   submissions,
@@ -31,9 +42,7 @@ export default function Reports({
     isWithinPeriod(item.created_at)
   );
 
-  // --------------------------------
   // CSV EXPORT
-  // --------------------------------
 
   const downloadCSV = (filename, rows) => {
     if (!rows.length) {
@@ -131,9 +140,7 @@ export default function Reports({
     downloadCSV("7arcmedia-order-payments.csv", rows);
   };
 
-  // --------------------------------
   // PERFORMANCE CALCULATIONS
-  // --------------------------------
 
   const totalVideos = filteredSubmissions.length;
 
@@ -156,9 +163,7 @@ export default function Reports({
     ? ((totalLikes / totalViews) * 100).toFixed(2)
     : "0.00";
 
-  // --------------------------------
   // ORDER LEVEL PAYMENT CALCULATIONS
-  // --------------------------------
 
   const filteredOrders = orders.filter((order) => {
     const relevantDate =
@@ -181,9 +186,7 @@ export default function Reports({
     .filter((order) => order.payment_status !== "paid")
     .reduce((sum, order) => sum + getOrderAmount(order), 0);
 
-  // --------------------------------
   // CAMPAIGN BUDGET CALCULATIONS
-  // --------------------------------
 
   const totalBudget = orders.reduce(
     (sum, item) => sum + Number(item.budget || 0),
@@ -233,9 +236,7 @@ export default function Reports({
     })
     .sort((a, b) => b.spent - a.spent);
 
-  // --------------------------------
   // PERFORMANCE TABLE DATA
-  // --------------------------------
 
   const getPerformance = (items, getName) => {
     return items
@@ -291,9 +292,7 @@ export default function Reports({
     (sub) => sub.order_id
   );
 
-  // --------------------------------
   // TOP PERFORMANCE RANKINGS
-  // --------------------------------
 
   const topCampaigns = [...orderPerformance]
     .sort((a, b) => b[rankingBy] - a[rankingBy])
@@ -308,362 +307,380 @@ export default function Reports({
     .slice(0, 5);
 
   const renderRanking = (title, rows) => (
-    <div style={{ marginBottom: 28 }}>
-      <div className="section-heading">
+    <div className="reports-ranking-section">
+      <div className="reports-section-heading">
         <div>
-          <h2>{title}</h2>
+          <h3>{title}</h3>
           <p>Top five based on your selected metric</p>
         </div>
+        <Trophy size={17} />
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Rank</th>
-              <th>Name</th>
-              <th>Videos</th>
-              <th>Views</th>
-              <th>Likes</th>
-              <th>Engagement</th>
-              <th>Spend</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {rows.map((item, index) => (
-              <tr key={item.name}>
-                <td>
-                  <strong>#{index + 1}</strong>
-                </td>
-
-                <td>
-                  <strong>{item.name}</strong>
-                </td>
-
-                <td>{number(item.videos)}</td>
-                <td>{number(item.views)}</td>
-                <td>{number(item.likes)}</td>
-                <td>{item.engagement}%</td>
-                <td>{money(item.spend)}</td>
+      <div className="reports-table-panel">
+        <div className="table-wrap">
+          <table className="reports-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Name</th>
+                <th>Videos</th>
+                <th>Views</th>
+                <th>Likes</th>
+                <th>Engagement</th>
+                <th>Spend</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
 
-        {!rows.length && (
-          <div
-            style={{
-              padding: 25,
-              textAlign: "center",
-              color: "#898194",
-            }}
-          >
-            No performance data available yet.
-          </div>
-        )}
+            <tbody>
+              {rows.map((item, index) => (
+                <tr key={item.name}>
+                  <td>
+                    <span className={`reports-rank rank-${index + 1}`}>
+                      #{index + 1}
+                    </span>
+                  </td>
+
+                  <td>
+                    <strong>{item.name}</strong>
+                  </td>
+
+                  <td>{number(item.videos)}</td>
+                  <td>{number(item.views)}</td>
+                  <td>{number(item.likes)}</td>
+                  <td>{item.engagement}%</td>
+                  <td>{money(item.spend)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {!rows.length && (
+            <div className="reports-empty">
+              No performance data available yet.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 
-  // --------------------------------
-  // UI
-  // --------------------------------
-
   return (
-    <>
-      <div className="section-heading">
+    <div className="reports-page">
+      <div className="reports-header">
         <div>
-          <h2>Reports & Analytics</h2>
-          <p>Track campaign performance and spending</p>
+          <div className="reports-title-row">
+            <div className="reports-title-icon">
+              <BarChart3 size={20} />
+            </div>
+            <div>
+              <h2>Reports & Analytics</h2>
+              <p>Track campaign performance and spending</p>
+            </div>
+          </div>
         </div>
 
-        <select
-          value={reportPeriod}
-          onChange={(e) => setReportPeriod(e.target.value)}
-        >
-          <option value="7">Last 7 days</option>
-          <option value="30">Last 30 days</option>
-          <option value="90">Last 90 days</option>
-          <option value="all">All time</option>
-        </select>
+        <label className="reports-period-control">
+          <span>Reporting period</span>
+          <select
+            value={reportPeriod}
+            onChange={(e) => setReportPeriod(e.target.value)}
+          >
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="all">All time</option>
+          </select>
+        </label>
       </div>
 
-      {/* EXPORT BUTTONS */}
+      <div className="reports-export-panel">
+        <div>
+          <h3>Export reports</h3>
+          <p>Download your campaign data as CSV files</p>
+        </div>
 
-      <div
-        style={{
-          display: "flex",
-          gap: 10,
-          flexWrap: "wrap",
-          marginBottom: 24,
-        }}
-      >
-        <button
-          type="button"
-          className="primary-button"
-          onClick={exportSubmissions}
-        >
-          Export Submissions CSV
-        </button>
+        <div className="reports-export-actions">
+          <button
+            type="button"
+            className="reports-export-primary"
+            onClick={exportSubmissions}
+          >
+            <Download size={14} />
+            Submissions
+          </button>
 
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={exportBudgets}
-        >
-          Export Campaign Budgets CSV
-        </button>
+          <button
+            type="button"
+            className="reports-export-secondary"
+            onClick={exportBudgets}
+          >
+            <Download size={14} />
+            Campaign budgets
+          </button>
 
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={exportPayments}
-        >
-          Export Order Payments CSV
-        </button>
+          <button
+            type="button"
+            className="reports-export-secondary"
+            onClick={exportPayments}
+          >
+            <Download size={14} />
+            Order payments
+          </button>
+        </div>
       </div>
 
-      {/* PERFORMANCE OVERVIEW */}
+      <div className="reports-section-heading">
+        <div>
+          <h3>Performance overview</h3>
+          <p>Results for the selected reporting period</p>
+        </div>
+      </div>
 
-      <div className="stats-grid">
-        <div className="stat-card">
-          <span>Total Videos</span>
+      <div className="reports-performance-grid">
+        <div className="reports-stat-card">
+          <div className="reports-stat-icon purple">
+            <Video size={18} />
+          </div>
+          <span>Total videos</span>
           <strong>{number(totalVideos)}</strong>
         </div>
 
-        <div className="stat-card">
-          <span>Total Views</span>
+        <div className="reports-stat-card">
+          <div className="reports-stat-icon blue">
+            <Eye size={18} />
+          </div>
+          <span>Total views</span>
           <strong>{number(totalViews)}</strong>
         </div>
 
-        <div className="stat-card">
-          <span>Total Likes</span>
+        <div className="reports-stat-card">
+          <div className="reports-stat-icon pink">
+            <Heart size={18} />
+          </div>
+          <span>Total likes</span>
           <strong>{number(totalLikes)}</strong>
         </div>
 
-        <div className="stat-card">
-          <span>Total Spending</span>
+        <div className="reports-stat-card">
+          <div className="reports-stat-icon green">
+            <Wallet size={18} />
+          </div>
+          <span>Total spending</span>
           <strong>{money(totalSpend)}</strong>
         </div>
 
-        <div className="stat-card">
-          <span>Average Views / Video</span>
+        <div className="reports-stat-card">
+          <div className="reports-stat-icon gold">
+            <TrendingUp size={18} />
+          </div>
+          <span>Average views / video</span>
           <strong>
             {number(totalVideos ? Math.round(totalViews / totalVideos) : 0)}
           </strong>
         </div>
 
-        <div className="stat-card">
-          <span>Engagement Rate</span>
+        <div className="reports-stat-card">
+          <div className="reports-stat-icon purple">
+            <BarChart3 size={18} />
+          </div>
+          <span>Engagement rate</span>
           <strong>{engagementRate}%</strong>
         </div>
       </div>
 
-      {/* TOP PERFORMANCE RANKINGS */}
+      <div className="reports-top-performers">
+        <div className="reports-section-heading reports-ranking-heading">
+          <div>
+            <h3>Top performers</h3>
+            <p>Compare your best songs, editors and campaigns</p>
+          </div>
 
-      <div className="section-heading">
-        <div>
-          <h2>Top Performers</h2>
-          <p>Compare your best songs, editors and campaigns</p>
+          <label className="reports-ranking-control">
+            <span>Rank by</span>
+            <select
+              value={rankingBy}
+              onChange={(e) => setRankingBy(e.target.value)}
+            >
+              <option value="views">Views</option>
+              <option value="likes">Likes</option>
+              <option value="engagement">Engagement</option>
+              <option value="videos">Videos</option>
+            </select>
+          </label>
         </div>
 
-        <select
-          value={rankingBy}
-          onChange={(e) => setRankingBy(e.target.value)}
-        >
-          <option value="views">Rank by views</option>
-          <option value="likes">Rank by likes</option>
-          <option value="engagement">Rank by engagement</option>
-          <option value="videos">Rank by videos</option>
-        </select>
+        {renderRanking("Top campaigns", topCampaigns)}
+        {renderRanking("Top editors", topEditors)}
+        {renderRanking("Top songs", topSongs)}
       </div>
 
-      {renderRanking("Top Campaigns", topCampaigns)}
-      {renderRanking("Top Editors", topEditors)}
-      {renderRanking("Top Songs", topSongs)}
-
-      {/* CAMPAIGN BUDGET OVERVIEW */}
-
-      <div className="section-heading">
+      <div className="reports-section-heading">
         <div>
-          <h2>Campaign Budget Overview</h2>
+          <h3>Campaign budget overview</h3>
           <p>All-time budget allocation and spending</p>
         </div>
       </div>
 
-      <div className="stats-grid">
-        <div className="stat-card">
-          <span>Total Campaign Budget</span>
+      <div className="reports-budget-grid">
+        <div className="reports-budget-card">
+          <span>Total campaign budget</span>
           <strong>{money(totalBudget)}</strong>
         </div>
 
-        <div className="stat-card">
-          <span>Total Budget Spent</span>
+        <div className="reports-budget-card">
+          <span>Total budget spent</span>
           <strong>{money(lifetimeSpend)}</strong>
         </div>
 
-        <div className="stat-card">
-          <span>Remaining Budget</span>
-          <strong
-            style={{
-              color: remainingBudget < 0 ? "#ff7777" : "#b99aff",
-            }}
-          >
+        <div className="reports-budget-card">
+          <span>Remaining budget</span>
+          <strong className={remainingBudget < 0 ? "report-danger" : ""}>
             {money(remainingBudget)}
           </strong>
         </div>
 
-        <div className="stat-card">
-          <span>Over Budget Campaigns</span>
-          <strong
-            style={{
-              color: overBudgetCampaigns > 0 ? "#ff7777" : "inherit",
-            }}
-          >
+        <div className="reports-budget-card">
+          <span>Over budget campaigns</span>
+          <strong className={overBudgetCampaigns > 0 ? "report-danger" : ""}>
             {number(overBudgetCampaigns)}
           </strong>
         </div>
       </div>
 
-      {/* CAMPAIGN BUDGET TABLE */}
-
-      <div className="section-heading">
+      <div className="reports-section-heading">
         <div>
-          <h2>Campaign Budget Breakdown</h2>
+          <h3>Campaign budget breakdown</h3>
           <p>Compare allocated budgets against actual spending</p>
         </div>
+
+        <button
+          type="button"
+          className="reports-export-secondary"
+          onClick={exportBudgets}
+        >
+          <Download size={13} />
+          Export CSV
+        </button>
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Campaign</th>
-              <th>Budget</th>
-              <th>Spent</th>
-              <th>Remaining</th>
-              <th>Budget Used</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {campaignBudgetRows.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <strong>{item.name}</strong>
-                </td>
-
-                <td>{money(item.budget)}</td>
-                <td>{money(item.spent)}</td>
-
-                <td>
-                  <span
-                    style={{
-                      color: item.overBudget ? "#ff7777" : "#b99aff",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {money(item.remaining)}
-                  </span>
-
-                  {item.overBudget && (
-                    <div
-                      style={{
-                        color: "#ff7777",
-                        fontSize: 10,
-                        marginTop: 4,
-                      }}
-                    >
-                      Over budget
-                    </div>
-                  )}
-                </td>
-
-                <td>
-                  <div style={{ minWidth: 120 }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: 11,
-                        marginBottom: 7,
-                      }}
-                    >
-                      <strong>
-                        {item.budget > 0
-                          ? `${Math.round((item.spent / item.budget) * 100)}%`
-                          : "—"}
-                      </strong>
-
-                      <span style={{ color: "#898194" }}>
-                        {item.budget > 0 ? "Used" : "No budget"}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        height: 6,
-                        width: "100%",
-                        background: "#30283c",
-                        borderRadius: 20,
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: "100%",
-                          width: `${item.progress}%`,
-                          background: item.overBudget ? "#ef6464" : "#9b6be8",
-                          borderRadius: 20,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </td>
+      <div className="reports-table-panel">
+        <div className="table-wrap">
+          <table className="reports-table reports-budget-table">
+            <thead>
+              <tr>
+                <th>Campaign</th>
+                <th>Budget</th>
+                <th>Spent</th>
+                <th>Remaining</th>
+                <th>Budget used</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
 
-        {!campaignBudgetRows.length && (
-          <div
-            style={{
-              padding: 30,
-              textAlign: "center",
-              color: "#898194",
-            }}
-          >
-            No campaigns available yet.
-          </div>
-        )}
+            <tbody>
+              {campaignBudgetRows.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <strong>{item.name}</strong>
+                  </td>
+
+                  <td>{money(item.budget)}</td>
+                  <td>{money(item.spent)}</td>
+
+                  <td>
+                    <strong
+                      className={
+                        item.overBudget ? "report-danger" : "report-accent"
+                      }
+                    >
+                      {money(item.remaining)}
+                    </strong>
+
+                    {item.overBudget && (
+                      <span className="reports-over-budget-label">
+                        <AlertTriangle size={11} />
+                        Over budget
+                      </span>
+                    )}
+                  </td>
+
+                  <td>
+                    <div className="reports-budget-progress">
+                      <div className="reports-budget-progress-info">
+                        <strong>
+                          {item.budget > 0
+                            ? `${Math.round((item.spent / item.budget) * 100)}%`
+                            : "—"}
+                        </strong>
+                        <span>
+                          {item.budget > 0 ? "Used" : "No budget"}
+                        </span>
+                      </div>
+
+                      <div className="reports-progress-track">
+                        <div
+                          className={
+                            item.overBudget
+                              ? "reports-progress-fill danger"
+                              : "reports-progress-fill"
+                          }
+                          style={{ width: `${item.progress}%` }}
+                        />
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {!campaignBudgetRows.length && (
+            <div className="reports-empty">
+              No campaigns available yet.
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* ORDER LEVEL PAYMENT BREAKDOWN */}
-
-      <div className="section-heading">
+      <div className="reports-section-heading">
         <div>
-          <h2>Payment Breakdown</h2>
+          <h3>Payment breakdown</h3>
           <p>Order payment totals for the selected period</p>
         </div>
+
+        <button
+          type="button"
+          className="reports-export-secondary"
+          onClick={exportPayments}
+        >
+          <Download size={13} />
+          Export CSV
+        </button>
       </div>
 
-      <div className="payment-summary">
-        <div className="payment-box paid">
-          <span>Paid</span>
-          <strong>{money(paidTotal)}</strong>
+      <div className="reports-payment-grid">
+        <div className="reports-payment-card paid">
+          <div className="reports-payment-icon">
+            <CheckCircle2Icon />
+          </div>
+          <div>
+            <span>Total paid</span>
+            <strong>{money(paidTotal)}</strong>
+          </div>
         </div>
 
-        <div className="payment-box unpaid">
-          <span>Unpaid</span>
-          <strong>{money(unpaidTotal)}</strong>
+        <div className="reports-payment-card unpaid">
+          <div className="reports-payment-icon">
+            <ClockIcon />
+          </div>
+          <div>
+            <span>Total unpaid</span>
+            <strong>{money(unpaidTotal)}</strong>
+          </div>
         </div>
       </div>
-
-      {/* PERFORMANCE TABLES */}
 
       <PerformanceTable
-        title="Performance by Song"
+        title="Performance by song"
         description="See which songs generated the most activity"
         rows={songPerformance}
         money={money}
@@ -671,7 +688,7 @@ export default function Reports({
       />
 
       <PerformanceTable
-        title="Performance by Page / Editor"
+        title="Performance by page / editor"
         description="Compare video performance across your editors"
         rows={pagePerformance}
         money={money}
@@ -679,12 +696,20 @@ export default function Reports({
       />
 
       <PerformanceTable
-        title="Performance by Campaign"
+        title="Performance by campaign"
         description="Compare results across your orders"
         rows={orderPerformance}
         money={money}
         number={number}
       />
-    </>
+    </div>
   );
+}
+
+function CheckCircle2Icon() {
+  return <Wallet size={17} />;
+}
+
+function ClockIcon() {
+  return <AlertTriangle size={17} />;
 }

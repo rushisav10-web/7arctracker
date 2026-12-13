@@ -1,12 +1,20 @@
 
 import { useMemo, useState } from "react";
 import { Actions, Empty } from "../components/Shared";
+import {
+  Music2,
+  Video,
+  Eye,
+  Heart,
+  Layers3,
+  ExternalLink,
+} from "lucide-react";
 
 export default function Songs({
-  songs,
-  orders,
-  submissions,
-  search,
+  songs = [],
+  orders = [],
+  submissions = [],
+  search = "",
   openModal,
   deleteRecord,
   number,
@@ -48,7 +56,7 @@ export default function Songs({
     });
   }, [songs, orders, submissions]);
 
-  const query = search.toLowerCase().trim();
+  const query = String(search).toLowerCase().trim();
 
   const filteredRows = songStats.filter((item) =>
     [
@@ -91,110 +99,199 @@ export default function Songs({
     }
   });
 
-  return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 14,
-          flexWrap: "wrap",
-          marginBottom: 18,
-        }}
-      >
-        <strong>
-          {number(rows.length)} Songs found
-        </strong>
+  const totalCampaigns = songStats.reduce(
+    (sum, song) => sum + song.campaignCount,
+    0
+  );
 
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{
-            padding: "10px 12px",
-            borderRadius: 8,
-            border: "1px solid var(--border-color, #30283f)",
-            background: "var(--card-bg, #151221)",
-            color: "inherit",
-            cursor: "pointer",
-          }}
-        >
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-          <option value="name">Song name A to Z</option>
-          <option value="campaigns">Most campaigns</option>
-          <option value="videos">Most videos</option>
-          <option value="views">Most views</option>
-          <option value="likes">Most likes</option>
-        </select>
+  const totalVideos = songStats.reduce(
+    (sum, song) => sum + song.videoCount,
+    0
+  );
+
+  const totalViews = songStats.reduce(
+    (sum, song) => sum + song.totalViews,
+    0
+  );
+
+  const totalLikes = songStats.reduce(
+    (sum, song) => sum + song.totalLikes,
+    0
+  );
+
+  return (
+    <div className="songs-page">
+      <div className="songs-overview-grid">
+        <div className="songs-stat-card">
+          <div className="songs-stat-icon purple">
+            <Music2 size={18} />
+          </div>
+          <div>
+            <span>Total songs</span>
+            <strong>{number(songs.length)}</strong>
+          </div>
+        </div>
+
+        <div className="songs-stat-card">
+          <div className="songs-stat-icon blue">
+            <Layers3 size={18} />
+          </div>
+          <div>
+            <span>Total campaigns</span>
+            <strong>{number(totalCampaigns)}</strong>
+          </div>
+        </div>
+
+        <div className="songs-stat-card">
+          <div className="songs-stat-icon green">
+            <Video size={18} />
+          </div>
+          <div>
+            <span>Videos submitted</span>
+            <strong>{number(totalVideos)}</strong>
+          </div>
+        </div>
+
+        <div className="songs-stat-card">
+          <div className="songs-stat-icon gold">
+            <Eye size={18} />
+          </div>
+          <div>
+            <span>Total views</span>
+            <strong>{number(totalViews)}</strong>
+          </div>
+        </div>
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Song</th>
-              <th>Song link</th>
-              <th>Campaigns</th>
-              <th>Videos</th>
-              <th>Total views</th>
-              <th>Total likes</th>
-              <th>Created</th>
-              {isAdmin && <th>Actions</th>}
-            </tr>
-          </thead>
+      <div className="songs-toolbar">
+        <div>
+          <h3>Music library</h3>
+          <p>
+            Showing <strong>{number(rows.length)}</strong> of{" "}
+            {number(songs.length)} songs
+          </p>
+        </div>
 
-          <tbody>
-            {rows.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <strong>{item.name}</strong>
-                </td>
+        <label className="songs-sort-control">
+          <span>Sort by</span>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Song name A to Z</option>
+            <option value="campaigns">Most campaigns</option>
+            <option value="videos">Most videos</option>
+            <option value="views">Most views</option>
+            <option value="likes">Most likes</option>
+          </select>
+        </label>
+      </div>
 
-                <td>
-                  {item.song_url ? (
-                    <a
-                      href={item.song_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open link ↗
-                    </a>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-
-                <td>{number(item.campaignCount)}</td>
-
-                <td>{number(item.videoCount)}</td>
-
-                <td>{number(item.totalViews)}</td>
-
-                <td>{number(item.totalLikes)}</td>
-
-                <td>
-                  {item.created_at
-                    ? new Date(item.created_at).toLocaleDateString()
-                    : "—"}
-                </td>
-
-                {isAdmin && (
-                  <td>
-                    <Actions
-                      edit={() => openModal("songs", item)}
-                      remove={() => deleteRecord("songs", item.id)}
-                    />
-                  </td>
-                )}
+      <div className="songs-table-panel">
+        <div className="table-wrap">
+          <table className="songs-table">
+            <thead>
+              <tr>
+                <th>Song</th>
+                <th>Song link</th>
+                <th>Campaigns</th>
+                <th>Videos</th>
+                <th>Total views</th>
+                <th>Total likes</th>
+                <th>Created</th>
+                {isAdmin && <th>Actions</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
 
-        {!rows.length && (
-          <Empty text="No songs found. Add your first song." />
-        )}
+            <tbody>
+              {rows.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <div className="songs-name-cell">
+                      <div className="songs-name-icon">
+                        <Music2 size={16} />
+                      </div>
+                      <strong>{item.name}</strong>
+                    </div>
+                  </td>
+
+                  <td>
+                    {item.song_url ? (
+                      <a
+                        href={item.song_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="songs-link"
+                      >
+                        Open link
+                        <ExternalLink size={12} />
+                      </a>
+                    ) : (
+                      <span className="songs-muted">No link</span>
+                    )}
+                  </td>
+
+                  <td>
+                    <span className="songs-number">
+                      {number(item.campaignCount)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span className="songs-number">
+                      {number(item.videoCount)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span className="songs-metric views">
+                      <Eye size={13} />
+                      {number(item.totalViews)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span className="songs-metric likes">
+                      <Heart size={13} />
+                      {number(item.totalLikes)}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span className="songs-date">
+                      {item.created_at
+                        ? new Date(item.created_at).toLocaleDateString()
+                        : "—"}
+                    </span>
+                  </td>
+
+                  {isAdmin && (
+                    <td>
+                      <Actions
+                        edit={() => openModal("songs", item)}
+                        remove={() => deleteRecord("songs", item.id)}
+                      />
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {!rows.length && (
+            <Empty text="No songs found. Add your first song." />
+          )}
+        </div>
+      </div>
+
+      <div className="songs-bottom-summary">
+        <div>
+          <Heart size={16} />
+          <span>Total likes across the library</span>
+        </div>
+        <strong>{number(totalLikes)}</strong>
       </div>
     </div>
   );

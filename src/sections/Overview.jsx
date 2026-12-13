@@ -196,7 +196,7 @@ export default function Overview({
     (a, b) => b.views - a.views
   )[0];
 
-  // EDITOR PERFORMANCE AND ORDER PAYMENTS
+  // EDITOR PERFORMANCE
 
   const editorMap = new Map();
 
@@ -271,6 +271,8 @@ export default function Overview({
         new Date(b.paid_at) - new Date(a.paid_at)
     )
     .slice(0, 5);
+
+  // MAIN STATISTICS
 
   const stats = [
     {
@@ -399,18 +401,18 @@ export default function Overview({
   const alertStyles = {
     warning: {
       color: "#e9bc68",
-      background: "rgba(233, 188, 104, 0.08)",
-      border: "rgba(233, 188, 104, 0.2)",
+      background: "rgba(233, 188, 104, 0.07)",
+      border: "rgba(233, 188, 104, 0.19)",
     },
     info: {
-      color: "#a78bfa",
+      color: "#b99aff",
       background: "rgba(139, 92, 246, 0.08)",
-      border: "rgba(139, 92, 246, 0.2)",
+      border: "rgba(139, 92, 246, 0.19)",
     },
     success: {
       color: "#65d6a0",
-      background: "rgba(101, 214, 160, 0.08)",
-      border: "rgba(101, 214, 160, 0.2)",
+      background: "rgba(101, 214, 160, 0.07)",
+      border: "rgba(101, 214, 160, 0.19)",
     },
   };
 
@@ -448,13 +450,7 @@ export default function Overview({
         </span>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gap: 12,
-          marginBottom: 28,
-        }}
-      >
+      <div className="overview-alerts">
         {alerts.length > 0 ? (
           alerts.map((alert) => {
             const Icon = alert.icon;
@@ -463,48 +459,26 @@ export default function Overview({
             return (
               <div
                 key={alert.id}
+                className="overview-alert"
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 16,
-                  flexWrap: "wrap",
-                  padding: 16,
-                  borderRadius: 12,
                   background: style.background,
-                  border: `1px solid ${style.border}`,
+                  borderColor: style.border,
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 12,
-                    flex: 1,
-                    minWidth: 200,
-                  }}
-                >
-                  <Icon
-                    size={20}
-                    color={style.color}
-                    style={{ flexShrink: 0, marginTop: 2 }}
-                  />
+                <div className="overview-alert-content">
+                  <div
+                    className="overview-alert-icon"
+                    style={{ color: style.color }}
+                  >
+                    <Icon size={20} />
+                  </div>
 
-                  <div>
+                  <div className="overview-alert-text">
                     <strong style={{ color: style.color }}>
                       {alert.title}
                     </strong>
 
-                    <p
-                      style={{
-                        margin: "5px 0 0",
-                        color: "#aaa",
-                        fontSize: 13,
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      {alert.description}
-                    </p>
+                    <p>{alert.description}</p>
                   </div>
                 </div>
 
@@ -518,31 +492,12 @@ export default function Overview({
             );
           })
         ) : (
-          <div
-            className="stat-card"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              padding: 20,
-            }}
-          >
-            <CheckCircle2 size={22} color="#65d6a0" />
+          <div className="overview-clear">
+            <CheckCircle2 size={23} color="#65d6a0" />
 
             <div>
-              <strong style={{ color: "#65d6a0" }}>
-                All clear
-              </strong>
-
-              <p
-                style={{
-                  margin: "4px 0 0",
-                  color: "#999",
-                  fontSize: 13,
-                }}
-              >
-                No campaign or payment alerts right now.
-              </p>
+              <strong>All clear</strong>
+              <p>No campaign or payment alerts right now.</p>
             </div>
           </div>
         )}
@@ -564,81 +519,32 @@ export default function Overview({
         </button>
       </div>
 
-      <div
-        className="stat-card"
-        style={{
-          marginBottom: 28,
-          padding: 22,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 16,
-            flexWrap: "wrap",
-            marginBottom: 18,
-          }}
-        >
+      <div className="stat-card overview-panel">
+        <div className="overview-progress-header">
           <div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 9,
-                marginBottom: 8,
-              }}
-            >
+            <div className="overview-panel-title">
               <Target size={19} color="#a78bfa" />
               <strong>Overall completion</strong>
             </div>
 
-            <span style={{ color: "#999", fontSize: 13 }}>
+            <span className="overview-muted">
               {number(submittedVideos)} of {number(expectedVideos)} videos submitted
             </span>
           </div>
 
-          <strong
-            style={{
-              fontSize: 26,
-              color: "#a78bfa",
-            }}
-          >
+          <strong className="overview-percentage">
             {completionRate}%
           </strong>
         </div>
 
-        <div
-          style={{
-            height: 10,
-            background: "#30283f",
-            borderRadius: 20,
-            overflow: "hidden",
-          }}
-        >
+        <div className="overview-progress-track">
           <div
-            style={{
-              height: "100%",
-              width: `${completionRate}%`,
-              background: "#8b5cf6",
-              borderRadius: 20,
-              transition: "width 0.3s ease",
-            }}
+            className="overview-progress-fill"
+            style={{ width: `${completionRate}%` }}
           />
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: "wrap",
-            marginTop: 16,
-            color: "#aaa",
-            fontSize: 13,
-          }}
-        >
+        <div className="overview-progress-footer">
           <span>Expected: {number(expectedVideos)}</span>
           <span>Submitted: {number(submittedVideos)}</span>
           <span>Remaining: {number(remainingVideos)}</span>
@@ -661,7 +567,7 @@ export default function Overview({
         </button>
       </div>
 
-      <div className="stats-grid" style={{ marginBottom: 28 }}>
+      <div className="stats-grid overview-financial-grid">
         <div className="stat-card">
           <div className="stat-icon">
             <Wallet size={19} />
@@ -705,28 +611,13 @@ export default function Overview({
 
       {/* BUDGET PROGRESS */}
 
-      <div
-        className="stat-card"
-        style={{
-          padding: 22,
-          marginBottom: 28,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap",
-            marginBottom: 12,
-          }}
-        >
+      <div className="stat-card overview-panel">
+        <div className="overview-budget-header">
           <strong>Campaign budget usage</strong>
 
           <strong
             style={{
-              color: budgetRemaining < 0 ? "#ff7777" : "#a78bfa",
+              color: budgetRemaining < 0 ? "#ff7777" : "#b99aff",
             }}
           >
             {totalBudget > 0
@@ -735,48 +626,22 @@ export default function Overview({
           </strong>
         </div>
 
-        <div
-          style={{
-            height: 9,
-            background: "#30283f",
-            borderRadius: 20,
-            overflow: "hidden",
-          }}
-        >
+        <div className="overview-progress-track">
           <div
-            style={{
-              height: "100%",
-              width: `${budgetProgress}%`,
-              background: budgetRemaining < 0 ? "#ef6464" : "#8b5cf6",
-              borderRadius: 20,
-              transition: "width .3s ease",
-            }}
+            className={`overview-progress-fill ${
+              budgetRemaining < 0 ? "over-budget" : ""
+            }`}
+            style={{ width: `${budgetProgress}%` }}
           />
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: "wrap",
-            marginTop: 12,
-            color: "#999",
-            fontSize: 12,
-          }}
-        >
+        <div className="overview-progress-footer">
           <span>Spent: {money(totalSpend)}</span>
           <span>Budget: {money(totalBudget)}</span>
         </div>
 
         {budgetRemaining < 0 && (
-          <p
-            style={{
-              color: "#ff7777",
-              fontSize: 12,
-              marginBottom: 0,
-            }}
-          >
+          <p className="overview-budget-warning">
             Your total campaign spending is above the combined budget.
           </p>
         )}
@@ -827,57 +692,29 @@ export default function Overview({
       </div>
 
       {topCampaign ? (
-        <div
-          className="stat-card"
-          style={{
-            padding: 20,
-            marginBottom: 28,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              marginBottom: 16,
-            }}
-          >
-            <Trophy size={21} color="#e9bc68" />
+        <div className="stat-card overview-panel overview-top-campaign">
+          <div className="overview-campaign-heading">
+            <div className="overview-trophy">
+              <Trophy size={21} />
+            </div>
+
             <strong>{topCampaign.name}</strong>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
-              gap: 16,
-            }}
-          >
+          <div className="overview-performance-grid">
             <div>
-              <span style={{ color: "#999", fontSize: 12 }}>
-                Total Views
-              </span>
-              <strong style={{ display: "block", marginTop: 6 }}>
-                {number(topCampaign.views)}
-              </strong>
+              <span>Total Views</span>
+              <strong>{number(topCampaign.views)}</strong>
             </div>
 
             <div>
-              <span style={{ color: "#999", fontSize: 12 }}>
-                Total Likes
-              </span>
-              <strong style={{ display: "block", marginTop: 6 }}>
-                {number(topCampaign.likes)}
-              </strong>
+              <span>Total Likes</span>
+              <strong>{number(topCampaign.likes)}</strong>
             </div>
 
             <div>
-              <span style={{ color: "#999", fontSize: 12 }}>
-                Videos Submitted
-              </span>
-              <strong style={{ display: "block", marginTop: 6 }}>
-                {number(topCampaign.videos)}
-              </strong>
+              <span>Videos Submitted</span>
+              <strong>{number(topCampaign.videos)}</strong>
             </div>
           </div>
         </div>
@@ -902,10 +739,7 @@ export default function Overview({
       </div>
 
       {topEditors.length ? (
-        <div
-          className="table-wrap"
-          style={{ marginBottom: 28 }}
-        >
+        <div className="table-wrap overview-table">
           <table>
             <thead>
               <tr>
@@ -922,17 +756,10 @@ export default function Overview({
               {topEditors.map((editor, index) => (
                 <tr key={editor.id}>
                   <td>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
+                    <div className="overview-editor-name">
                       {index === 0 && (
                         <Trophy size={15} color="#e9bc68" />
                       )}
-
                       {editor.username}
                     </div>
                   </td>
@@ -974,10 +801,7 @@ export default function Overview({
       </div>
 
       {recentPayments.length ? (
-        <div
-          className="table-wrap"
-          style={{ marginBottom: 28 }}
-        >
+        <div className="table-wrap overview-table">
           <table>
             <thead>
               <tr>
@@ -1020,14 +844,14 @@ export default function Overview({
 
         <button
           className="text-button"
-          onClick={() => setActive("submissions")}
+          onClick={() => setActive("orders")}
         >
-          View all
+          View orders
         </button>
       </div>
 
       {recent.length ? (
-        <div className="table-wrap">
+        <div className="table-wrap overview-table">
           <table>
             <thead>
               <tr>

@@ -1,5 +1,5 @@
 
-import { Activity, LogOut, X } from "lucide-react";
+import { Activity, LogOut, X, ChevronRight } from "lucide-react";
 
 export default function Sidebar({
   sections,
@@ -24,67 +24,80 @@ export default function Sidebar({
       <aside className={`sidebar ${mobileMenu ? "mobile-open" : ""}`}>
         <div className="sidebar-brand">
           <div className="brand-icon small">
-            <Activity size={22} />
+            <Activity size={21} strokeWidth={2.2} />
           </div>
 
-          <div>
+          <div className="brand-copy">
             <strong>7arcmedia</strong>
-            <span>TRACKER</span>
+            <span>CAMPAIGN TRACKER</span>
           </div>
 
           <button
             className="mobile-close"
             onClick={() => setMobileMenu(false)}
+            aria-label="Close menu"
           >
-            <X size={20} />
+            <X size={19} />
           </button>
         </div>
 
-        <div className="nav-label">WORKSPACE</div>
+        <div className="sidebar-workspace">
+          <div className="nav-label">WORKSPACE</div>
 
-        <nav>
-          {sections.map((item) => {
-            const Icon = item.icon;
+          <nav>
+            {sections.map((item) => {
+              const Icon = item.icon;
+              const isActive = active === item.id;
 
-            return (
-              <button
-                key={item.id}
-                className={`nav-item ${
-                  active === item.id ? "active" : ""
-                }`}
-                onClick={() => {
-                  setActive(item.id);
-                  setMobileMenu(false);
-                }}
-              >
-                <Icon size={18} />
+              return (
+                <button
+                  key={item.id}
+                  className={`nav-item ${isActive ? "active" : ""}`}
+                  onClick={() => {
+                    setActive(item.id);
+                    setMobileMenu(false);
+                  }}
+                >
+                  <Icon size={18} strokeWidth={isActive ? 2.2 : 1.8} />
 
-                {item.label}
+                  <span className="nav-item-label">{item.label}</span>
 
-                {item.id === "orders" && (
-                  <span className="nav-count">
-                    {orders.length}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                  {item.id === "orders" && (
+                    <span className="nav-count">{orders.length}</span>
+                  )}
+
+                  {isActive && (
+                    <ChevronRight
+                      className="nav-chevron"
+                      size={14}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
         <div className="sidebar-bottom">
+          <div className="sidebar-account-label">ACCOUNT</div>
+
           <div className="admin-info">
             <div className="avatar">{avatarLetter}</div>
 
-            <div>
+            <div className="admin-details">
               <strong>{displayName}</strong>
               <span>{roleLabel}</span>
             </div>
+
+            <span className="account-status" title="Signed in" />
           </div>
 
           <button className="logout-link" onClick={logout}>
-            <LogOut size={17} />
-            Sign out
+            <LogOut size={16} />
+            <span>Sign out</span>
           </button>
+
+          <div className="sidebar-version">7ARCMEDIA TRACKER</div>
         </div>
       </aside>
 

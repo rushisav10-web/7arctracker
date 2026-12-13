@@ -6,7 +6,6 @@ import {
   ClipboardList,
   Music2,
   Users,
-  Video,
   CreditCard,
   BarChart3,
   Search,
@@ -26,7 +25,6 @@ import Overview from "./sections/Overview";
 import Orders from "./sections/Orders";
 import Songs from "./sections/Songs";
 import Pages from "./sections/Pages";
-import Submissions from "./sections/Submissions";
 import Payments from "./sections/Payments";
 import Reports from "./sections/Reports";
 
@@ -35,7 +33,6 @@ const sections = [
   { id: "orders", label: "Orders", icon: ClipboardList },
   { id: "songs", label: "Songs", icon: Music2 },
   { id: "pages", label: "Pages & Editors", icon: Users },
-  { id: "submissions", label: "Video Submissions", icon: Video },
   { id: "payments", label: "Payments", icon: CreditCard },
   { id: "reports", label: "Reports & Analytics", icon: BarChart3 },
   { id: "activity", label: "Activity Log", icon: History },
@@ -56,7 +53,6 @@ const addButtons = {
   orders: "Add Order",
   songs: "Add Song",
   pages: "Add Page",
-  submissions: "Add Submission",
 };
 
 const entityLabels = {
@@ -92,10 +88,39 @@ function formatDate(value) {
   });
 }
 
-function orderAmount(order) {
+function getOrderSongAllocations(order, orderSongs) {
+  const allocations = orderSongs.filter(
+    (item) => item.order_id === order.id
+  );
+
+  if (allocations.length > 0) return allocations;
+
+  if (order.song_id) {
+    return [
+      {
+        id: `legacy-${order.id}`,
+        order_id: order.id,
+        song_id: order.song_id,
+        expected_videos: Number(order.expected_videos || 0),
+        legacy: true,
+      },
+    ];
+  }
+
+  return [];
+}
+
+function getOrderTotalVideos(order, orderSongs) {
+  return getOrderSongAllocations(order, orderSongs).reduce(
+    (sum, item) => sum + Number(item.expected_videos || 0),
+    0
+  );
+}
+
+function orderAmount(order, orderSongs) {
   return (
     Number(order?.rate_per_video || 0) *
-    Number(order?.expected_videos || 0)
+    getOrderTotalVideos(order, orderSongs)
   );
 }
 
@@ -116,6 +141,7 @@ export default function App() {
   const [songs, setSongs] = useState([]);
   const [pages, setPages] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [orderSongs, setOrderSongs] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [activityLogs, setActivityLogs] = useState([]);
 
@@ -163,6 +189,10 @@ export default function App() {
           .order("created_at", { ascending: false }),
 
         supabase
+          .from("order_songs")
+          .select("*"),
+
+        supabase
           .from("submissions")
           .select("*")
           .order("created_at", { ascending: false }),
@@ -186,10 +216,11 @@ export default function App() {
       setSongs(results[0].data || []);
       setPages(results[1].data || []);
       setOrders(results[2].data || []);
-      setSubmissions(results[3].data || []);
+      setOrderSongs(results[3].data || []);
+      setSubmissions(results[4].data || []);
 
       if (role === "admin") {
-        setActivityLogs(results[4]?.data || []);
+        setActivityLogs(results[5]?.data || []);
       } else {
         setActivityLogs([]);
       }
@@ -235,6 +266,7 @@ export default function App() {
         setSongs([]);
         setPages([]);
         setOrders([]);
+        setOrderSongs([]);
         setSubmissions([]);
         setActivityLogs([]);
         setActive("overview");
@@ -361,12 +393,13 @@ export default function App() {
 
     const backup = {
       app: "7arcmedia Tracker",
-      version: 1,
+      version: 2,
       exported_at: new Date().toISOString(),
       data: {
         songs,
         pages,
         orders,
+        order_songs: orderSongs,
         submissions,
         activity_logs: activityLogs,
       },
@@ -425,6 +458,12 @@ export default function App() {
         { name: "songs", rows: data.songs },
         { name: "pages", rows: data.pages },
         { name: "orders", rows: data.orders },
+        {
+          name: "order_songs",
+          rows: Array.isArray(data.order_songs)
+            ? data.order_songs
+            : [],
+        },
         { name: "submissions", rows: data.submissions },
         {
           name: "activity_logs",
@@ -458,16 +497,27 @@ export default function App() {
         `Songs: ${data.songs.length}\n` +
         `Editors: ${data.pages.length}\n` +
         `Campaigns: ${data.orders.length}\n` +
+        `Song allocations: ${tables[3].rows.length}\n` +
         `Submissions: ${data.submissions.length}\n` +
-        `Activity logs: ${tables[4].rows.length}\n\n` +
+        `Activity logs: ${tables[5].rows.length}\n\n` +
         `Existing records with matching IDs will be updated. ` +
         `Missing records will be added. Other records will not be deleted.`
       );
 
       if (!confirmed) return;
 
-      for (const table of tables) {
-        if (table.rows.length === 0) continue;
+      const restoreOrder = [
+        "songs",
+        "pages",
+        "orders",
+        "order_songs",
+        "submissions",
+        "activity_logs",
+      ];
+
+      for (const tableName of restoreOrder) {
+        const table = tables.find((item) => item.name === tableName);
+        if (!table || table.rows.length === 0) continue;
 
         const { error } = await supabase
           .from(table.name)
@@ -537,6 +587,74 @@ export default function App() {
   const getOrder = (id) =>
     orders.find((item) => item.id === id);
 
+  const getOrderSongs = (orderId) => {
+    const order = orders.find((item) => item.id === orderId);
+    if (!order) return [];
+
+    return getOrderSongAllocations(order, orderSongs);
+  };
+
+  const getSongSubmissionCount = (orderId, songId) => {
+    const order = orders.find((item) => item.id === orderId);
+
+    return submissions.filter((submission) => {
+      if (submission.order_id !== orderId) return false;
+
+      if (submission.song_id) {
+        return submission.song_id === songId;
+      }
+
+      return order?.song_id === songId;
+    }).length;
+  };
+
+  const getSongRemaining = (orderId, songIdOrAllocation) => {
+    const allocation =
+      typeof songIdOrAllocation === "string"
+        ? getOrderSongs(orderId).find(
+            (item) => item.song_id === songIdOrAllocation
+          )
+        : songIdOrAllocation;
+
+    if (!allocation) return 0;
+
+    const expected = Number(allocation.expected_videos || 0);
+    const submitted = getSongSubmissionCount(
+      orderId,
+      allocation.song_id
+    );
+
+    return Math.max(0, expected - submitted);
+  };
+
+  const getOrderRemaining = (orderId) => {
+    const order = typeof orderId === "string"
+      ? getOrder(orderId)
+      : orderId;
+
+    if (!order) return 0;
+
+    return getOrderSongAllocations(order, orderSongs).reduce(
+      (sum, allocation) =>
+        sum + getSongRemaining(order.id, allocation),
+      0
+    );
+  };
+
+  const getOrderStage = (orderId) => {
+    const order = typeof orderId === "string"
+      ? getOrder(orderId)
+      : orderId;
+
+    if (!order) return "unpaid";
+
+    if (order.payment_status !== "paid") return "unpaid";
+
+    return getOrderRemaining(order.id) === 0
+      ? "completed"
+      : "pending";
+  };
+
   // --------------------------------
   // MODAL AND FORM
   // --------------------------------
@@ -565,14 +683,17 @@ export default function App() {
         page_id: "",
         expected_videos: 1,
         rate_per_video: 0,
+        order_songs: [],
         budget: 0,
         due_date: "",
         status: "active",
+        brief: "",
         notes: "",
       },
 
       submissions: {
         order_id: "",
+        song_id: "",
         video_url: "",
         rate: 0,
         views: 0,
@@ -583,7 +704,27 @@ export default function App() {
 
     if (!defaults[type]) return;
 
-    setForm(item ? { ...item } : { ...defaults[type] });
+    if (item && type === "orders") {
+      const allocations = getOrderSongAllocations(item, orderSongs);
+
+      setForm({
+        ...item,
+        order_songs: allocations.map((allocation) => ({
+          song_id: allocation.song_id,
+          expected_videos: Number(allocation.expected_videos || 1),
+        })),
+        expected_videos: allocations.reduce(
+          (sum, allocation) =>
+            sum + Number(allocation.expected_videos || 0),
+          0
+        ),
+      });
+    } else if (item) {
+      setForm({ ...item });
+    } else {
+      setForm({ ...defaults[type] });
+    }
+
     setModal({ type, item });
   }
 
@@ -597,6 +738,100 @@ export default function App() {
       ...previous,
       [key]: value,
     }));
+  }
+
+  // --------------------------------
+  // SAVE ORDER SONG ALLOCATIONS
+  // --------------------------------
+
+  async function saveOrderSongAllocations(orderId, allocations) {
+    if (!Array.isArray(allocations) || allocations.length === 0) {
+      throw new Error("Please add at least one song to this order.");
+    }
+
+    const cleaned = allocations.map((item) => ({
+      order_id: orderId,
+      song_id: item.song_id,
+      expected_videos: Number(item.expected_videos || 0),
+    }));
+
+    const invalid = cleaned.some(
+      (item) =>
+        !item.song_id ||
+        !Number.isInteger(item.expected_videos) ||
+        item.expected_videos < 1
+    );
+
+    if (invalid) {
+      throw new Error(
+        "Each selected song must have a valid video quantity of at least 1."
+      );
+    }
+
+    const uniqueSongs = new Set(cleaned.map((item) => item.song_id));
+
+    if (uniqueSongs.size !== cleaned.length) {
+      throw new Error("The same song cannot be added twice to one order.");
+    }
+
+    const { data: existingRows, error: existingError } = await supabase
+      .from("order_songs")
+      .select("*")
+      .eq("order_id", orderId);
+
+    if (existingError) throw existingError;
+
+    const existing = existingRows || [];
+
+    for (const allocation of cleaned) {
+      const submitted = getSongSubmissionCount(
+        orderId,
+        allocation.song_id
+      );
+
+      if (allocation.expected_videos < submitted) {
+        throw new Error(
+          `The target for "${getSong(allocation.song_id)?.name || "this song"}" ` +
+          `cannot be lower than its ${submitted} existing submissions.`
+        );
+      }
+    }
+
+    const removed = existing.filter(
+      (oldItem) =>
+        !cleaned.some((item) => item.song_id === oldItem.song_id)
+    );
+
+    for (const oldItem of removed) {
+      const submitted = getSongSubmissionCount(
+        orderId,
+        oldItem.song_id
+      );
+
+      if (submitted > 0) {
+        throw new Error(
+          `Cannot remove "${getSong(oldItem.song_id)?.name || "a song"}" ` +
+          `because it already has ${submitted} video submissions.`
+        );
+      }
+    }
+
+    const { error: upsertError } = await supabase
+      .from("order_songs")
+      .upsert(cleaned, {
+        onConflict: "order_id,song_id",
+      });
+
+    if (upsertError) throw upsertError;
+
+    for (const oldItem of removed) {
+      const { error } = await supabase
+        .from("order_songs")
+        .delete()
+        .eq("id", oldItem.id);
+
+      if (error) throw error;
+    }
   }
 
   // --------------------------------
@@ -626,8 +861,6 @@ export default function App() {
       delete payload.updated_at;
 
       let result;
-
-      // MANAGER SUBMISSION PERMISSIONS
 
       if (isManager && type === "submissions") {
         const existing = wasEditing
@@ -665,21 +898,42 @@ export default function App() {
             throw new Error("Only paid orders can receive submissions.");
           }
 
-          const submittedCount = submissions.filter(
-            (item) => item.order_id === selectedOrder.id
-          ).length;
+          const allocations = getOrderSongAllocations(
+            selectedOrder,
+            orderSongs
+          );
 
-          if (
-            submittedCount >=
-            Number(selectedOrder.expected_videos || 0)
-          ) {
-            throw new Error("All expected videos for this order have already been submitted.");
+          let selectedSongId = payload.song_id;
+
+          if (!selectedSongId && allocations.length === 1) {
+            selectedSongId = allocations[0].song_id;
+          }
+
+          if (!selectedSongId) {
+            throw new Error(
+              "Please select which song this video belongs to."
+            );
+          }
+
+          const allocation = allocations.find(
+            (item) => item.song_id === selectedSongId
+          );
+
+          if (!allocation) {
+            throw new Error("This song is not included in the selected order.");
+          }
+
+          if (getSongRemaining(selectedOrder.id, allocation) <= 0) {
+            throw new Error(
+              "All expected videos for this song have already been submitted."
+            );
           }
 
           result = await supabase
             .from("submissions")
             .insert({
               order_id: selectedOrder.id,
+              song_id: selectedSongId,
               video_url: payload.video_url,
               rate: Number(selectedOrder.rate_per_video || 0),
               views: Number(payload.views || 0),
@@ -691,45 +945,148 @@ export default function App() {
             .maybeSingle();
         }
       } else {
-        // ADMIN RECORD SAVING
-
         if (type === "orders") {
-          payload.expected_videos = Number(payload.expected_videos || 0);
+          const allocations = payload.order_songs || [];
+
+          if (!allocations.length) {
+            throw new Error("Please add at least one song to this order.");
+          }
+
+          const totalVideos = allocations.reduce(
+            (sum, item) =>
+              sum + Number(item.expected_videos || 0),
+            0
+          );
+
+          if (totalVideos < 1) {
+            throw new Error("The order must contain at least one video.");
+          }
+
+          payload.expected_videos = totalVideos;
+          payload.song_id = allocations[0].song_id;
           payload.rate_per_video = Number(payload.rate_per_video || 0);
           payload.budget = Number(payload.budget || 0);
           payload.due_date = payload.due_date || null;
+
+          delete payload.order_songs;
 
           if (!wasEditing) {
             payload.payment_status = "unpaid";
             payload.paid_at = null;
             payload.paid_by = null;
           }
-        }
 
-        if (type === "submissions") {
-          payload.rate = Number(payload.rate || 0);
-          payload.views = Number(payload.views || 0);
-          payload.likes = Number(payload.likes || 0);
+          if (wasEditing) {
+            result = await supabase
+              .from("orders")
+              .update(payload)
+              .eq("id", modal.item.id)
+              .select("id")
+              .single();
+          } else {
+            payload.created_by = user.id;
 
-          delete payload.payment_status;
-          delete payload.paid_at;
-        }
+            result = await supabase
+              .from("orders")
+              .insert(payload)
+              .select("id")
+              .single();
+          }
 
-        if (wasEditing) {
-          result = await supabase
-            .from(type)
-            .update(payload)
-            .eq("id", modal.item.id);
+          if (result.error) throw result.error;
+
+          const savedOrderId = result.data?.id || modal.item.id;
+
+          try {
+            await saveOrderSongAllocations(
+              savedOrderId,
+              allocations
+            );
+          } catch (allocationError) {
+            if (!wasEditing) {
+              await supabase
+                .from("orders")
+                .delete()
+                .eq("id", savedOrderId);
+            }
+
+            throw allocationError;
+          }
         } else {
-          payload.created_by = user.id;
+          if (type === "submissions") {
+            payload.rate = Number(payload.rate || 0);
+            payload.views = Number(payload.views || 0);
+            payload.likes = Number(payload.likes || 0);
 
-          result = await supabase
-            .from(type)
-            .insert(payload);
+            delete payload.payment_status;
+            delete payload.paid_at;
+
+            const selectedOrder = orders.find(
+              (order) => order.id === payload.order_id
+            );
+
+            if (!selectedOrder) {
+              throw new Error("Please select a valid order.");
+            }
+
+            const allocations = getOrderSongAllocations(
+              selectedOrder,
+              orderSongs
+            );
+
+            let selectedSongId = payload.song_id;
+
+            if (!selectedSongId && allocations.length === 1) {
+              selectedSongId = allocations[0].song_id;
+            }
+
+            if (!selectedSongId) {
+              throw new Error(
+                "Please select which song this video belongs to."
+              );
+            }
+
+            const allocation = allocations.find(
+              (item) => item.song_id === selectedSongId
+            );
+
+            if (!allocation) {
+              throw new Error(
+                "This song is not included in the selected order."
+              );
+            }
+
+            if (!wasEditing) {
+              if (selectedOrder.payment_status !== "paid") {
+                throw new Error("Only paid orders can receive submissions.");
+              }
+
+              if (getSongRemaining(selectedOrder.id, allocation) <= 0) {
+                throw new Error(
+                  "All expected videos for this song have already been submitted."
+                );
+              }
+            }
+
+            payload.song_id = selectedSongId;
+          }
+
+          if (wasEditing) {
+            result = await supabase
+              .from(type)
+              .update(payload)
+              .eq("id", modal.item.id);
+          } else {
+            payload.created_by = user.id;
+
+            result = await supabase
+              .from(type)
+              .insert(payload);
+          }
         }
       }
 
-      if (result.error) throw result.error;
+      if (result?.error) throw result.error;
 
       if (isManager && type === "submissions" && !result.data) {
         throw new Error(
@@ -792,13 +1149,34 @@ export default function App() {
       let linkedCount = 0;
       let linkedType = "";
 
-      if (table === "songs" || table === "pages") {
-        const column = table === "songs" ? "song_id" : "page_id";
+      if (table === "songs") {
+        const { count: legacyCount, error: legacyError } = await supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("song_id", id);
 
+        if (legacyError) throw legacyError;
+
+        const { count: allocationCount, error: allocationError } =
+          await supabase
+            .from("order_songs")
+            .select("id", { count: "exact", head: true })
+            .eq("song_id", id);
+
+        if (allocationError) throw allocationError;
+
+        linkedCount = Math.max(
+          legacyCount || 0,
+          allocationCount || 0
+        );
+        linkedType = "order";
+      }
+
+      if (table === "pages") {
         const { count, error } = await supabase
           .from("orders")
           .select("id", { count: "exact", head: true })
-          .eq(column, id);
+          .eq("page_id", id);
 
         if (error) throw error;
 
@@ -891,7 +1269,7 @@ export default function App() {
     const confirmed = window.confirm(
       `Mark this order as PAID?\n\n` +
       `Order: ${order.name}\n` +
-      `Total: ${money(orderAmount(order))}\n\n` +
+      `Total: ${money(orderAmount(order, orderSongs))}\n\n` +
       `Only do this after the editor has actually been paid.`
     );
 
@@ -923,7 +1301,7 @@ export default function App() {
         "Payment Updated",
         "Payment",
         order.name || "Order payment",
-        `Order payment marked as paid. Total: ${money(orderAmount(order))}.`
+        `Order payment marked as paid. Total: ${money(orderAmount(order, orderSongs))}.`
       );
 
       await loadData(profile?.role);
@@ -968,16 +1346,22 @@ export default function App() {
     () =>
       orders
         .filter((order) => order.payment_status === "paid")
-        .reduce((sum, order) => sum + orderAmount(order), 0),
-    [orders]
+        .reduce(
+          (sum, order) => sum + orderAmount(order, orderSongs),
+          0
+        ),
+    [orders, orderSongs]
   );
 
   const unpaidTotal = useMemo(
     () =>
       orders
         .filter((order) => order.payment_status !== "paid")
-        .reduce((sum, order) => sum + orderAmount(order), 0),
-    [orders]
+        .reduce(
+          (sum, order) => sum + orderAmount(order, orderSongs),
+          0
+        ),
+    [orders, orderSongs]
   );
 
   const pendingTotal = 0;
@@ -1012,6 +1396,11 @@ export default function App() {
       return;
     }
 
+    if (section === "submissions") {
+      setActive("orders");
+      return;
+    }
+
     setActive(section);
     setSearch("");
   }
@@ -1020,7 +1409,6 @@ export default function App() {
     "orders",
     "songs",
     "pages",
-    "submissions",
     "payments",
     "activity",
   ].includes(active);
@@ -1208,7 +1596,7 @@ export default function App() {
           refreshing={refreshing}
           loadData={() => loadData(profile?.role)}
           addButton={
-            isAdmin || (isManager && active === "submissions")
+            isAdmin && addButtons[active]
               ? addButtons[active]
               : null
           }
@@ -1217,9 +1605,6 @@ export default function App() {
         />
 
         <div className="content-area">
-
-          {/* BACKUP AND RESTORE: ADMIN ONLY */}
-
           {isAdmin && (
             <div
               style={{
@@ -1338,13 +1723,21 @@ export default function App() {
           {active === "orders" && (
             <Orders
               orders={orders}
+              orderSongs={orderSongs}
               submissions={submissions}
+              songs={songs}
               search={search}
               getSong={getSong}
               getPage={getPage}
+              getOrderSongs={getOrderSongs}
+              getSongSubmissionCount={getSongSubmissionCount}
+              getSongRemaining={getSongRemaining}
+              getOrderRemaining={getOrderRemaining}
+              getOrderStage={getOrderStage}
               openModal={openModal}
               deleteRecord={deleteRecord}
               money={money}
+              number={number}
               isAdmin={isAdmin}
               isManager={isManager}
               updateOrderPayment={updateOrderPayment}
@@ -1378,20 +1771,6 @@ export default function App() {
             />
           )}
 
-          {active === "submissions" && (
-            <Submissions
-              submissions={submissions}
-              search={search}
-              getOrder={getOrder}
-              getPage={getPage}
-              openModal={openModal}
-              deleteRecord={deleteRecord}
-              money={money}
-              number={number}
-              isAdmin={isAdmin}
-              isManager={isManager}
-            />
-          )}
 
           {active === "payments" && (
             <Payments
@@ -1595,7 +1974,10 @@ export default function App() {
           songs={songs}
           pages={pages}
           orders={orders}
+          orderSongs={orderSongs}
           submissions={submissions}
+          getOrderSongs={getOrderSongs}
+          getSongRemaining={getSongRemaining}
           saving={saving}
           isAdmin={isAdmin}
           isManager={isManager}

@@ -8,12 +8,14 @@ import {
   Heart,
   Layers3,
   ExternalLink,
+  Wallet,
 } from "lucide-react";
 
 export default function Songs({
   songs = [],
   orders = [],
   submissions = [],
+  orderSongs = [],
   search = "",
   openModal,
   deleteRecord,
@@ -24,16 +26,46 @@ export default function Songs({
 
   const songStats = useMemo(() => {
     return songs.map((song) => {
-      const songOrders = orders.filter(
-        (order) => order.song_id === song.id
+      const allocations = orderSongs.filter(
+        (allocation) => allocation.song_id === song.id
       );
 
+      const allocatedOrderIds = new Set(
+        allocations.map((allocation) => allocation.order_id)
+      );
+
+      const songOrders = orders.filter((order) =>
+        allocatedOrderIds.has(order.id)
+      );
+
+      const legacyOrders = orders.filter(
+        (order) =>
+          order.song_id === song.id &&
+          !allocatedOrderIds.has(order.id)
+      );
+
+      const allSongOrders = [...songOrders, ...legacyOrders];
+
+      const totalBudget = allSongOrders.reduce((sum, order) => {
+        const allocation = allocations.find(
+          (item) => item.order_id === order.id
+        );
+
+        const videos = allocation
+          ? Number(allocation.expected_videos || 0)
+          : Number(order.expected_videos || 0);
+
+        return sum + videos * Number(order.rate_per_video || 0);
+      }, 0);
+
       const orderIds = new Set(
-        songOrders.map((order) => order.id)
+        allSongOrders.map((order) => order.id)
       );
 
       const songSubmissions = submissions.filter(
-        (submission) => orderIds.has(submission.order_id)
+        (submission) =>
+          orderIds.has(submission.order_id) &&
+          (!submission.song_id || submission.song_id === song.id)
       );
 
       const totalViews = songSubmissions.reduce(
@@ -48,13 +80,14 @@ export default function Songs({
 
       return {
         ...song,
-        campaignCount: songOrders.length,
+        campaignCount: allSongOrders.length,
         videoCount: songSubmissions.length,
+        totalBudget,
         totalViews,
         totalLikes,
       };
     });
-  }, [songs, orders, submissions]);
+  }, [songs, orders, orderSongs, submissions]);
 
   const query = String(search).toLowerCase().trim();
 
@@ -64,6 +97,7 @@ export default function Songs({
       item.song_url,
       item.campaignCount,
       item.videoCount,
+      item.totalBudget,
       item.totalViews,
       item.totalLikes,
     ].some((field) =>
@@ -87,6 +121,9 @@ export default function Songs({
       case "videos":
         return b.videoCount - a.videoCount;
 
+      case "budget":
+        return b.totalBudget - a.totalBudget;
+
       case "views":
         return b.totalViews - a.totalViews;
 
@@ -109,6 +146,11 @@ export default function Songs({
     0
   );
 
+  const totalBudget = songStats.reduce(
+    (sum, song) => sum + song.totalBudget,
+    0
+  );
+
   const totalViews = songStats.reduce(
     (sum, song) => sum + song.totalViews,
     0
@@ -118,6 +160,13 @@ export default function Songs({
     (sum, song) => sum + song.totalLikes,
     0
   );
+
+  const money = (value) =>
+    "$" +
+    Number(value || 0).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
 
   return (
     <div className="songs-page">
@@ -183,6 +232,7 @@ export default function Songs({
             <option value="name">Song name A to Z</option>
             <option value="campaigns">Most campaigns</option>
             <option value="videos">Most videos</option>
+            <option value="budget">Highest budget</option>
             <option value="views">Most views</option>
             <option value="likes">Most likes</option>
           </select>
@@ -198,6 +248,7 @@ export default function Songs({
                 <th>Song link</th>
                 <th>Campaigns</th>
                 <th>Videos</th>
+                <th>Budget</th>
                 <th>Total views</th>
                 <th>Total likes</th>
                 <th>Created</th>
@@ -246,6 +297,13 @@ export default function Songs({
                   </td>
 
                   <td>
+                    <span className="songs-metric budget">
+                      <Wallet size={13} />
+                      {money(item.totalBudget)}
+                    </span>
+                  </td>
+
+                  <td>
                     <span className="songs-metric views">
                       <Eye size={13} />
                       {number(item.totalViews)}
@@ -284,6 +342,14 @@ export default function Songs({
             <Empty text="No songs found. Add your first song." />
           )}
         </div>
+      </div>
+
+      <div className="songs-bottom-summary">
+        <div>
+          <Wallet size={16} />
+          <span>Total allocated budget across the library</span>
+        </div>
+        <strong>{money(totalBudget)}</strong>
       </div>
 
       <div className="songs-bottom-summary">

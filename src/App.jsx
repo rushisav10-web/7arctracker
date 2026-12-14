@@ -608,6 +608,32 @@ export default function App() {
     }).length;
   };
 
+  // Total budget still available for a song. Existing allocations from the
+  // order being edited are excluded so editing does not double-count them.
+  const getSongBudgetUsed = (songId, excludeOrderId = null) => {
+    return orders.reduce((total, order) => {
+      if (order.id === excludeOrderId) return total;
+
+      const allocation = getOrderSongAllocations(order, orderSongs).find(
+        (item) => item.song_id === songId
+      );
+
+      if (!allocation) return total;
+
+      return total +
+        Number(order.rate_per_video || 0) *
+        Number(allocation.expected_videos || 0);
+    }, 0);
+  };
+
+  const getSongBudgetRemaining = (songId, excludeOrderId = null) => {
+    const song = songs.find((item) => item.id === songId);
+    if (!song) return 0;
+
+    const budget = Number(song.budget || 0);
+    return Math.max(0, budget - getSongBudgetUsed(songId, excludeOrderId));
+  };
+
   const getSongRemaining = (orderId, songIdOrAllocation) => {
     const allocation =
       typeof songIdOrAllocation === "string"
@@ -668,6 +694,7 @@ export default function App() {
       songs: {
         name: "",
         song_url: "",
+        budget: 0,
       },
 
       pages: {
@@ -945,6 +972,13 @@ export default function App() {
             .maybeSingle();
         }
       } else {
+        if (type === "songs") {
+          payload.budget = Number(payload.budget || 0);
+          if (!Number.isFinite(payload.budget) || payload.budget <= 0) {
+            throw new Error("Please enter a total song budget greater than $0.");
+          }
+        }
+
         if (type === "orders") {
           const allocations = payload.order_songs || [];
 
@@ -960,6 +994,40 @@ export default function App() {
 
           if (totalVideos < 1) {
             throw new Error("The order must contain at least one video.");
+          }
+
+          // Enforce each song's lifetime campaign budget across all orders.
+          // The current order is excluded when editing it.
+          const editingOrderId = wasEditing ? modal.item.id : null;
+          const ratePerVideo = Number(payload.rate_per_video || 0);
+
+          for (const allocation of allocations) {
+            const song = songs.find((item) => item.id === allocation.song_id);
+            if (!song) {
+              throw new Error("One of the selected songs could not be found.");
+            }
+
+            const songBudget = Number(song.budget || 0);
+            if (songBudget <= 0) {
+              throw new Error(
+                `Please set a total budget for "${song.name}" in the Songs section before creating an order.`
+              );
+            }
+
+            const requestedAmount =
+              Number(allocation.expected_videos || 0) * ratePerVideo;
+            const remainingBudget = getSongBudgetRemaining(
+              allocation.song_id,
+              editingOrderId
+            );
+
+            if (requestedAmount > remainingBudget + 0.000001) {
+              throw new Error(
+                `The order exceeds the remaining budget for "${song.name}". ` +
+                `Remaining: $${remainingBudget.toFixed(2)}. ` +
+                `This order needs: $${requestedAmount.toFixed(2)}.`
+              );
+            }
           }
 
           payload.expected_videos = totalVideos;
@@ -1748,6 +1816,7 @@ export default function App() {
             <Songs
               songs={songs}
               orders={orders}
+              orderSongs={orderSongs}
               submissions={submissions}
               search={search}
               openModal={openModal}
@@ -1978,6 +2047,7 @@ export default function App() {
           submissions={submissions}
           getOrderSongs={getOrderSongs}
           getSongRemaining={getSongRemaining}
+          getSongBudgetRemaining={getSongBudgetRemaining}
           saving={saving}
           isAdmin={isAdmin}
           isManager={isManager}

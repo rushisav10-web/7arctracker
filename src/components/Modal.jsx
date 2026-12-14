@@ -1,4 +1,3 @@
-
 import { X, Trash2, Plus, Music2, Wallet, Video } from "lucide-react";
 import { Field, SelectField } from "./Shared";
 
@@ -14,6 +13,7 @@ export default function Modal({
   submissions = [],
   getOrderSongs,
   getSongRemaining,
+  getSongBudgetRemaining,
   saving,
   isAdmin = false,
   isManager = false,
@@ -28,22 +28,31 @@ export default function Modal({
 
   const selectedPage = pages.find((p) => p.id === form.page_id);
   const selectedOrder = orders.find((o) => o.id === form.order_id);
-
   const selectedSongs = form.order_songs || [];
 
+  const validVideoCounts = selectedSongs.every((item) => {
+    const count = Number(item.expected_videos);
+    return Number.isInteger(count) && count >= 1;
+  });
+
   const totalVideos = selectedSongs.reduce(
-    (sum, item) => sum + Number(item.expected_videos || 0),
+    (sum, item) => sum + (Number(item.expected_videos) || 0),
     0
   );
 
   const orderTotal = totalVideos * Number(form.rate_per_video || 0);
-
   const formattedOrderTotal = orderTotal.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-
   const selectedSongIds = selectedSongs.map((item) => item.song_id);
+  const editingOrderId = modal.type === "orders" ? modal.item?.id : null;
+  const ratePerVideo = Number(form.rate_per_video || 0);
+
+  const getSongBudgetLeft = (songId) => {
+    if (!getSongBudgetRemaining) return null;
+    return getSongBudgetRemaining(songId, editingOrderId);
+  };
 
   const addSong = (songId) => {
     if (!songId || selectedSongIds.includes(songId)) return;
@@ -59,10 +68,7 @@ export default function Modal({
       "order_songs",
       selectedSongs.map((item) =>
         item.song_id === songId
-          ? {
-              ...item,
-              expected_videos: Math.max(1, Number(quantity) || 1),
-            }
+          ? { ...item, expected_videos: quantity }
           : item
       )
     );
@@ -78,9 +84,7 @@ export default function Modal({
   const getAllocations = (order) => {
     if (!order) return [];
 
-    if (getOrderSongs) {
-      return getOrderSongs(order.id);
-    }
+    if (getOrderSongs) return getOrderSongs(order.id);
 
     return order.song_id
       ? [
@@ -93,9 +97,7 @@ export default function Modal({
   };
 
   const getRemaining = (orderId, allocation) => {
-    if (getSongRemaining) {
-      return getSongRemaining(orderId, allocation);
-    }
+    if (getSongRemaining) return getSongRemaining(orderId, allocation);
 
     const submitted = submissions.filter(
       (item) =>
@@ -103,15 +105,11 @@ export default function Modal({
         (!item.song_id || item.song_id === allocation.song_id)
     ).length;
 
-    return Math.max(
-      0,
-      Number(allocation.expected_videos || 0) - submitted
-    );
+    return Math.max(0, Number(allocation.expected_videos || 0) - submitted);
   };
 
   const eligibleOrders = orders.filter((order) => {
     if (order.payment_status !== "paid") return false;
-
     return getAllocations(order).some(
       (allocation) => getRemaining(order.id, allocation) > 0
     );
@@ -125,17 +123,12 @@ export default function Modal({
   }));
 
   const submissionAllocations = getAllocations(selectedOrder);
-
   const availableSongAllocations = submissionAllocations.filter(
-    (allocation) =>
-      getRemaining(selectedOrder?.id, allocation) > 0
+    (allocation) => getRemaining(selectedOrder?.id, allocation) > 0
   );
 
   const songOptions = availableSongAllocations.map((allocation) => {
-    const song = songs.find(
-      (item) => item.id === allocation.song_id
-    );
-
+    const song = songs.find((item) => item.id === allocation.song_id);
     return {
       value: allocation.song_id,
       label:
@@ -147,10 +140,14 @@ export default function Modal({
   const selectedAllocation = submissionAllocations.find(
     (allocation) => allocation.song_id === form.song_id
   );
+  const selectedSong = songs.find((song) => song.id === form.song_id);
 
-  const selectedSong = songs.find(
-    (song) => song.id === form.song_id
-  );
+  const availableSongsForOrder = songs.filter((song) => {
+    if (selectedSongIds.includes(song.id)) return false;
+    const remaining = getSongBudgetLeft(song.id);
+    // A song must have a positive remaining budget to be added to an order.
+    return remaining === null || remaining > 0;
+  });
 
   const title =
     modal.type === "songs"
@@ -173,9 +170,7 @@ export default function Modal({
   return (
     <div
       className="modal-backdrop"
-      onMouseDown={(e) =>
-        e.target === e.currentTarget && closeModal()
-      }
+      onMouseDown={(e) => e.target === e.currentTarget && closeModal()}
     >
       <form className="modal-card premium-modal" onSubmit={saveRecord}>
         <div className="modal-heading premium-modal-heading">
@@ -219,6 +214,19 @@ export default function Modal({
                 onChange={(v) => updateForm("song_url", v)}
                 placeholder="https://..."
               />
+
+              <Field
+                label="Total Song Budget (USD)"
+                type="number"
+                required
+                value={form.budget ?? ""}
+                onChange={(v) => updateForm("budget", v)}
+                placeholder="Enter total budget for this song"
+              />
+
+              <p className="modal-section-description">
+                This is the maximum amount that can be allocated to orders for this song.
+              </p>
             </div>
           )}
 
@@ -290,22 +298,14 @@ export default function Modal({
                   <div className="modal-info-card">
                     <strong>Editor details</strong>
                     <p>Page: {selectedPage.username}</p>
-
                     {selectedPage.page_url && (
                       <p>
-                        <a
-                          href={selectedPage.page_url}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
+                        <a href={selectedPage.page_url} target="_blank" rel="noreferrer">
                           Open page
                         </a>
                       </p>
                     )}
-
-                    <p>
-                      PayPal: {selectedPage.paypal_email || "Not added"}
-                    </p>
+                    <p>PayPal: {selectedPage.paypal_email || "Not added"}</p>
                   </div>
                 )}
               </div>
@@ -317,34 +317,43 @@ export default function Modal({
                 </div>
 
                 <p className="modal-section-description">
-                  Select the songs included in this order and set the
-                  number of videos required for each song.
+                  Select the songs included in this order and set the number of videos required for each song. Each allocation uses that song's total budget.
                 </p>
 
                 <div className="song-allocation-list">
                   {selectedSongs.map((item) => {
-                    const song = songs.find(
-                      (s) => s.id === item.song_id
-                    );
+                    const song = songs.find((s) => s.id === item.song_id);
+                    const quantity = Number(item.expected_videos || 0);
+                    const allocationCost = quantity * ratePerVideo;
+                    const remainingBudget = getSongBudgetLeft(item.song_id);
+                    const budgetAfterOrder =
+                      remainingBudget === null
+                        ? null
+                        : remainingBudget - allocationCost;
 
                     return (
-                      <div
-                        key={item.song_id}
-                        className="song-allocation-item"
-                      >
+                      <div key={item.song_id} className="song-allocation-item">
                         <div className="song-allocation-info">
-                          <strong>
-                            {song?.name || "Unknown song"}
-                          </strong>
-
+                          <strong>{song?.name || "Unknown song"}</strong>
                           {song?.song_url && (
-                            <a
-                              href={song.song_url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
+                            <a href={song.song_url} target="_blank" rel="noreferrer">
                               Open song link
                             </a>
+                          )}
+                          {song && (
+                            <span className="modal-help-text">
+                              Song budget: ${Number(song.budget || 0).toFixed(2)}
+                            </span>
+                          )}
+                          {remainingBudget !== null && (
+                            <span className="modal-help-text">
+                              Available before this order: ${remainingBudget.toFixed(2)}
+                            </span>
+                          )}
+                          {budgetAfterOrder !== null && (
+                            <span className="modal-help-text">
+                              Remaining after this allocation: ${budgetAfterOrder.toFixed(2)}
+                            </span>
                           )}
                         </div>
 
@@ -355,13 +364,8 @@ export default function Modal({
                             min="1"
                             step="1"
                             required
-                            value={item.expected_videos}
-                            onChange={(e) =>
-                              updateSongVideos(
-                                item.song_id,
-                                e.target.value
-                              )
-                            }
+                            value={item.expected_videos ?? ""}
+                            onChange={(e) => updateSongVideos(item.song_id, e.target.value)}
                           />
                         </div>
 
@@ -383,26 +387,32 @@ export default function Modal({
                       label="Add another song"
                       value=""
                       onChange={addSong}
-                      options={songs
-                        .filter(
-                          (song) =>
-                            !selectedSongIds.includes(song.id)
-                        )
-                        .map((song) => ({
+                      options={availableSongsForOrder.map((song) => {
+                        const remaining = getSongBudgetLeft(song.id);
+                        return {
                           value: song.id,
-                          label: song.name,
-                        }))}
+                          label:
+                            remaining === null
+                              ? song.name
+                              : `${song.name} ($${remaining.toFixed(2)} budget left)`,
+                        };
+                      })}
                     />
-
                     <div className="add-song-hint">
                       <Plus size={13} />
-                      Select a song to add it to this order.
+                      Select a song with available budget to add it to this order.
                     </div>
                   </div>
 
                   {!songs.length && (
                     <p className="modal-help-text">
                       Add songs in the Songs section first.
+                    </p>
+                  )}
+
+                  {songs.length > 0 && availableSongsForOrder.length === 0 && (
+                    <p className="modal-help-text">
+                      All other songs have already been added or have no remaining budget.
                     </p>
                   )}
                 </div>
@@ -418,9 +428,7 @@ export default function Modal({
                   label="Rate per video (USD)"
                   type="number"
                   value={form.rate_per_video ?? 0}
-                  onChange={(v) =>
-                    updateForm("rate_per_video", v)
-                  }
+                  onChange={(v) => updateForm("rate_per_video", v)}
                 />
 
                 <div className="order-total-card">
@@ -428,26 +436,18 @@ export default function Modal({
                     <span>Total videos</span>
                     <strong>{totalVideos}</strong>
                   </div>
-
                   <div className="order-total-row">
                     <span>Rate per video</span>
-                    <strong>
-                      ${Number(form.rate_per_video || 0).toFixed(2)}
-                    </strong>
+                    <strong>${Number(form.rate_per_video || 0).toFixed(2)}</strong>
                   </div>
-
                   <div className="order-total-divider" />
-
                   <div className="order-total-final">
                     <span>Total order payment</span>
                     <strong>${formattedOrderTotal}</strong>
                   </div>
-
                   <p>
-                    {totalVideos} videos × $
-                    {Number(form.rate_per_video || 0).toFixed(2)}
+                    {totalVideos} videos × ${Number(form.rate_per_video || 0).toFixed(2)}
                   </p>
-
                   <span className="order-payment-label">
                     Payment status: Unpaid (for new orders)
                   </span>
@@ -466,14 +466,12 @@ export default function Modal({
                   value={form.budget ?? 0}
                   onChange={(v) => updateForm("budget", v)}
                 />
-
                 <Field
                   label="Campaign Due Date"
                   type="date"
                   value={form.due_date || ""}
                   onChange={(v) => updateForm("due_date", v)}
                 />
-
                 <SelectField
                   label="Order status"
                   value={form.status || "active"}
@@ -484,19 +482,15 @@ export default function Modal({
                     { value: "cancelled", label: "Cancelled" },
                   ]}
                 />
-
                 <label className="field modal-textarea-field">
                   <span>Campaign Brief & Instructions</span>
                   <textarea
                     value={form.brief || ""}
-                    onChange={(e) =>
-                      updateForm("brief", e.target.value)
-                    }
+                    onChange={(e) => updateForm("brief", e.target.value)}
                     placeholder="Add campaign requirements, content instructions, target audience, hashtags, captions, and other important details..."
                     rows={6}
                   />
                 </label>
-
                 <Field
                   label="Notes"
                   value={form.notes || ""}
@@ -522,17 +516,8 @@ export default function Modal({
                   onChange={(v) => {
                     updateForm("order_id", v);
                     updateForm("song_id", "");
-
-                    const order = orders.find(
-                      (item) => item.id === v
-                    );
-
-                    if (order) {
-                      updateForm(
-                        "rate",
-                        order.rate_per_video || 0
-                      );
-                    }
+                    const order = orders.find((item) => item.id === v);
+                    if (order) updateForm("rate", order.rate_per_video || 0);
                   }}
                   options={orderOptions}
                 />
@@ -542,17 +527,10 @@ export default function Modal({
                 <div className="modal-info-card">
                   <strong>Assigned order</strong>
                   <p>{selectedOrder?.name || "Order not found"}</p>
-
                   <p>
-                    Rate per video: $
-                    {Number(
-                      selectedOrder?.rate_per_video ?? form.rate ?? 0
-                    ).toFixed(2)}
+                    Rate per video: ${Number(selectedOrder?.rate_per_video ?? form.rate ?? 0).toFixed(2)}
                   </p>
-
-                  <span>
-                    Order and rate cannot be changed by managers.
-                  </span>
+                  <span>Order and rate cannot be changed by managers.</span>
                 </div>
               )}
 
@@ -566,17 +544,8 @@ export default function Modal({
                 <div className="modal-info-card">
                   <strong>Order details</strong>
                   <p>{selectedOrder.name}</p>
-
-                  <p>
-                    Rate per video: $
-                    {Number(
-                      selectedOrder.rate_per_video || 0
-                    ).toFixed(2)}
-                  </p>
-
-                  <p>
-                    Payment: {selectedOrder.payment_status}
-                  </p>
+                  <p>Rate per video: ${Number(selectedOrder.rate_per_video || 0).toFixed(2)}</p>
+                  <p>Payment: {selectedOrder.payment_status}</p>
                 </div>
               )}
 
@@ -592,25 +561,12 @@ export default function Modal({
 
                   {selectedAllocation && (
                     <div className="modal-info-card">
-                      <strong>
-                        {selectedSong?.name || "Selected song"}
-                      </strong>
-
+                      <strong>{selectedSong?.name || "Selected song"}</strong>
+                      <p>Expected videos: {selectedAllocation.expected_videos}</p>
                       <p>
-                        Expected videos:{" "}
-                        {selectedAllocation.expected_videos}
+                        Already submitted: {Number(selectedAllocation.expected_videos || 0) - getRemaining(selectedOrder.id, selectedAllocation)}
                       </p>
-
-                      <p>
-                        Already submitted:{" "}
-                        {Number(selectedAllocation.expected_videos || 0) -
-                          getRemaining(selectedOrder.id, selectedAllocation)}
-                      </p>
-
-                      <p>
-                        Remaining videos:{" "}
-                        {getRemaining(selectedOrder.id, selectedAllocation)}
-                      </p>
+                      <p>Remaining videos: {getRemaining(selectedOrder.id, selectedAllocation)}</p>
                     </div>
                   )}
 
@@ -625,11 +581,7 @@ export default function Modal({
               {isManagerEditing && (
                 <div className="modal-info-card">
                   <strong>Song</strong>
-                  <p>
-                    {songs.find(
-                      (song) => song.id === form.song_id
-                    )?.name || "Song not assigned"}
-                  </p>
+                  <p>{songs.find((song) => song.id === form.song_id)?.name || "Song not assigned"}</p>
                 </div>
               )}
 
@@ -645,14 +597,9 @@ export default function Modal({
                 <Field
                   label="Rate / Amount (USD)"
                   type="number"
-                  value={
-                    isManager
-                      ? selectedOrder?.rate_per_video ?? form.rate ?? 0
-                      : form.rate ?? 0
-                  }
+                  value={isManager ? selectedOrder?.rate_per_video ?? form.rate ?? 0 : form.rate ?? 0}
                   onChange={(v) => updateForm("rate", v)}
                 />
-
                 <Field
                   label="Views"
                   type="number"
@@ -667,7 +614,6 @@ export default function Modal({
                 value={form.likes ?? 0}
                 onChange={(v) => updateForm("likes", v)}
               />
-
               <Field
                 label="Notes"
                 value={form.notes || ""}
@@ -679,24 +625,18 @@ export default function Modal({
         </div>
 
         <div className="modal-footer premium-modal-footer">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={closeModal}
-          >
+          <button type="button" className="secondary-button" onClick={closeModal}>
             Cancel
           </button>
-
           <button
             type="submit"
             className="primary-button"
             disabled={
               saving ||
+              (modal.type === "songs" && Number(form.budget || 0) <= 0) ||
               (modal.type === "orders" &&
-                (!selectedSongs.length || totalVideos < 1)) ||
-              (isManager &&
-                !modal.item &&
-                eligibleOrders.length === 0) ||
+                (!selectedSongs.length || totalVideos < 1 || !validVideoCounts)) ||
+              (isManager && !modal.item && eligibleOrders.length === 0) ||
               (isSubmission &&
                 !isManagerEditing &&
                 selectedOrder &&
